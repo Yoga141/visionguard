@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\CreditController;
 use App\Http\Controllers\Api\MonitoringDayController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PasswordResetController;
+use App\Http\Controllers\Api\PaymentConfigController;
 use App\Http\Controllers\Api\PaymentNotificationController;
 use App\Http\Controllers\Api\StatsController;
 use Illuminate\Support\Facades\Route;
@@ -37,6 +38,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/credits/history', [CreditController::class, 'history']);
     Route::get('/credit-packages', [CreditController::class, 'packages']);
 
+    Route::get('/payments/config', PaymentConfigController::class);
     Route::post('/orders', [OrderController::class, 'store']);
     Route::get('/orders/{orderCode}', [OrderController::class, 'show']);
 

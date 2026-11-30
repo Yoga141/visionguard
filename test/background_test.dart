@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -82,6 +84,7 @@ class FakeForegroundService implements ForegroundServiceGateway {
 class FakeAutostart implements AutostartService {
   bool enabled = false;
   bool fail = false;
+  bool blocked = false;
   @override
   bool get isSupported => true;
   @override
@@ -89,6 +92,7 @@ class FakeAutostart implements AutostartService {
   @override
   Future<void> setEnabled(bool v) async {
     if (fail) throw const ProcessException('reg', [], 'akses ditolak', 1);
+    if (blocked) throw const AutostartBlockedException('diblokir');
     enabled = v;
   }
 }
@@ -380,6 +384,69 @@ void main() {
       final s = container.read(autostartControllerProvider);
       expect(s.enabled, isTrue);
       expect(s.error, isNotNull);
+    });
+
+    test('MsixStartupTaskAutostart memakai startup task paket (bukan registri)', () async {
+      final calls = <List<String>>[];
+      var state = 'Disabled';
+      String? nextEnableResult;
+      final a = MsixStartupTaskAutostart(runner: (cmd, args) async {
+        calls.add([cmd, ...args]);
+        final script = String.fromCharCodes(Uint16List.view(
+            Uint8List.fromList(base64.decode(args.last)).buffer));
+        if (script.contains('RequestEnableAsync')) state = nextEnableResult ?? 'Enabled';
+        if (script.contains('Disable()')) state = 'Disabled';
+        return ProcessResult(0, 0, 'STATE=$state\r\n', '');
+      });
+
+      expect(await a.isEnabled(), isFalse);
+      expect(calls.single.first, 'powershell.exe');
+      expect(calls.single, containsAll(['-NoProfile', '-NonInteractive', '-EncodedCommand']));
+      expect(calls.single.any((x) => x.startsWith('reg')), isFalse);
+
+      await a.setEnabled(true);
+      expect(await a.isEnabled(), isTrue);
+      await a.setEnabled(false);
+      expect(await a.isEnabled(), isFalse);
+
+      // Dimatikan pengguna di Pengaturan Windows → pesan yang bisa ditindaklanjuti.
+      nextEnableResult = 'DisabledByUser';
+      await expectLater(
+          a.setEnabled(true),
+          throwsA(isA<AutostartBlockedException>()
+              .having((e) => e.message, 'message', contains('Pengaturan → Aplikasi → Startup'))));
+    });
+
+    test('skrip startup task memakai TaskId yang sama dengan msix_config', () {
+      final yaml = File('pubspec.yaml').readAsStringSync();
+      expect(yaml, contains('task_id: ${MsixStartupTaskAutostart.taskId}'));
+      expect(yaml, contains('parameters: $autostartArg'));
+      for (final action in ['query', 'enable', 'disable']) {
+        expect(MsixStartupTaskAutostart.script(action),
+            contains("StartupTask]::GetAsync('${MsixStartupTaskAutostart.taskId}')"));
+      }
+      expect(MsixStartupTaskAutostart.script('enable'), contains('RequestEnableAsync'));
+      expect(MsixStartupTaskAutostart.script('disable'), contains(r'$task.Disable()'));
+    });
+
+    test('kegagalan PowerShell → ProcessException; controller menampilkan pesan blokir', () async {
+      final broken = MsixStartupTaskAutostart(runner: (_, __) async => ProcessResult(0, 1, '', 'Element not found'));
+      await expectLater(broken.isEnabled(), throwsA(isA<ProcessException>()));
+
+      final db = memoryDb();
+      final svc = FakeAutostart()..blocked = true;
+      final container = ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        autostartServiceProvider.overrideWithValue(svc),
+      ]);
+      addTearDown(() async {
+        container.dispose();
+        await db.close();
+      });
+      await container.read(autostartControllerProvider.notifier).setEnabled(true);
+      final s = container.read(autostartControllerProvider);
+      expect(s.enabled, isFalse);
+      expect(s.error, 'diblokir');
     });
 
     test('platform tanpa autostart → toggle nonaktif', () {

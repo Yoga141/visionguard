@@ -13,7 +13,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
     <application
-        android:label="visionguard"
+        android:label="VisionGuard"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

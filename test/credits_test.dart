@@ -244,6 +244,47 @@ void main() {
       c.dispose();
     });
 
+    testWidgets('label Mode demo mengikuti mode pembayaran dari server', (tester) async {
+      Future<void> pumpWith(PaymentInfo info) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1400));
+        final c = ProviderContainer(overrides: [
+          creditRepositoryProvider.overrideWithValue(_PaymentModeRepo(info)),
+        ]);
+        await tester.pumpWidget(UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(theme: AppTheme.light, home: const CreditsPage()),
+        ));
+        await tester.pumpAndSettle();
+        addTearDown(c.dispose);
+      }
+
+      await pumpWith(const PaymentInfo(mode: 'midtrans', isProduction: false, demo: true));
+      expect(find.byKey(const Key('payment-demo-banner')), findsOneWidget);
+      expect(find.text('Mode demo — pembayaran Midtrans Sandbox, tidak ada uang sungguhan'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+
+      await pumpWith(const PaymentInfo(mode: 'midtrans', isProduction: true, demo: false));
+      expect(find.byKey(const Key('payment-demo-banner')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('mode pembayaran gagal dimuat → tanpa label, halaman tetap tampil', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1400));
+      final c = ProviderContainer(overrides: [
+        creditRepositoryProvider.overrideWithValue(_PaymentModeRepo(null)),
+      ]);
+      addTearDown(c.dispose);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(theme: AppTheme.light, home: const CreditsPage()),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('payment-demo-banner')), findsNothing);
+      expect(find.text('Paket Hemat'), findsOneWidget);
+      expect(c.read(creditControllerProvider).error, isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('riwayat transaksi & pemakaian kredit', (tester) async {
       final c = await pump(tester);
       await tester.tap(find.text('Riwayat'));
@@ -276,4 +317,13 @@ class _ExhaustedRepo extends FakeCreditRepository {
 class _OfflineRepo extends FakeCreditRepository {
   @override
   Future<ActivationResult> activateToday() => Future.error(StateError('offline'));
+}
+
+/// Mode pembayaran server tertentu; `null` → endpoint gagal (offline/backend lama).
+class _PaymentModeRepo extends FakeCreditRepository {
+  _PaymentModeRepo(this.info);
+  final PaymentInfo? info;
+
+  @override
+  Future<PaymentInfo> paymentInfo() async => info ?? (throw StateError('offline'));
 }

@@ -171,6 +171,12 @@ class MonitoringState {
 final monitoringControllerProvider =
     NotifierProvider<MonitoringController, MonitoringState>(MonitoringController.new);
 
+/// Detak 1 detik (waktu layar 20-20-20 & RuleEngine). Selalu aktif di aplikasi;
+/// test yang menggerakkan [MonitoringController.tickScreenTimer] dengan jam
+/// tiruan mematikannya agar detak jam dinding tidak bercampur dengan timestamp
+/// frame tiruan.
+final screenTickerEnabledProvider = Provider<bool>((ref) => true);
+
 /// MonitoringSession (SDD 4.1): mengatur siklus mulai → analisis → berhenti.
 ///
 /// Alur per frame: CameraSource → FaceAnalyzer → BlinkAnalyzer &
@@ -411,7 +417,7 @@ class MonitoringController extends Notifier<MonitoringState> {
       _sampleTimer = Timer.periodic(MetricsRepository.sampleInterval, (_) => saveSampleNow());
     }
     _beginSession(mode == MonitoringMode.ai ? SessionMode.ai : SessionMode.timer);
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => tickScreenTimer());
+    _startTicker();
     state = state.copyWith(
       paused: false,
       cameraActive: mode == MonitoringMode.ai && _camera.usingRealCamera,
@@ -503,12 +509,17 @@ class MonitoringController extends Notifier<MonitoringState> {
     }
   }
 
+  void _startTicker() {
+    if (!ref.read(screenTickerEnabledProvider)) return;
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => tickScreenTimer());
+  }
+
   void _startScreenTimer() {
     _screenTimer
       ..interval = _interval202020
       ..reset();
     state = state.copyWith(secondsToNext202020: _screenTimer.remaining.inSeconds);
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => tickScreenTimer());
+    _startTicker();
   }
 
   /// Interval dari Pengaturan / opsi debug langsung berlaku (UC-21).

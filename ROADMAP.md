@@ -3,7 +3,7 @@
 Panduan kerja untuk AI agent berikutnya (Claude Code, Antigravity, OpenCode, dll.).
 Dokumen ini **tidak** menggantikan `DOCS_SPEC.md`. Jika ada yang bertentangan, `DOCS_SPEC.md` yang berlaku.
 
-Terakhir diperbarui: 23 November 2026 (Tahap F) · Basis: commit `bebc386` (Tahap E) + perubahan Tahap F (belum di-commit). Serah terima: `HANDOFF.md`.
+Terakhir diperbarui: 29 November 2026 (Tahap G, persiapan rilis) · Basis: commit `11f07af` + perubahan Tahap G (belum di-commit). Serah terima: `HANDOFF.md`. Rilis: `RELEASE.md`.
 
 **Ringkasan tahap**
 
@@ -15,6 +15,8 @@ Terakhir diperbarui: 23 November 2026 (Tahap F) · Basis: commit `bebc386` (Taha
 | [ ] **D** | Deteksi wajah asli (MediaPipe) | 🟡 sebagian — `MediaPipeFaceAnalyzer` (tflite_flutter 0.12.1) + fallback mode simulasi selesai, 191 test lulus, APK debug ter-build; tinggal uji di HP Android asli (kedip, jarak 30/50/80 cm, yaw, fps). Windows → mode simulasi (tanpa image stream) |
 | [ ] **E** | Latar belakang/system tray, Sesi Cek Mata, autostart, kamera bentrok, bantuan & FAQ | 🟡 sebagian — kode + 25 test baru (216 lulus) selesai; tinggal uji manual: tray & autostart di Windows (login ulang), foreground service, layar mati & Sesi Cek Mata di HP Android, kamera bentrok, CPU/RAM di tray |
 | [ ] **F** | Finalisasi + `HANDOFF.md` | 🟡 sebagian — audit README, `HANDOFF.md`, DOCS_SPEC §16 #35 (diterapkan) & #36 (diputuskan), Saran AI resmi (§8.9), coverage Flutter CV 77,5 % / kredit 88,7 %, 217 + 91 test lulus; tertahan: coverage backend tidak terukur (tanpa Xdebug/PCOV) dan tahap B–E belum tercentang (uji manual) |
+
+| [ ] **G** | Persiapan rilis itch.io, Uptodown, Microsoft Store | 🟡 sebagian — `PRIVACY.md` + `/privacy`, label Mode demo (`GET /payments/config`), `msix_config` + autostart startup task MSIX, signing APK dari `key.properties`, installer Inno, `RELEASE.md`, teks toko `store/`; 223 + 97 test lulus, APK release ter-build; tinggal build/uji MSIX & installer, identitas Partner Center, keystore, ikon, backend HTTPS |
 
 Status: ⏳ belum · 🟡 sebagian · ✅ selesai. Perbarui kolom ini (dan `Status:` di tiap tahap) setiap akhir tahap.
 
@@ -373,6 +375,32 @@ grep -rnE "writeAsBytes|File\(.*\)\.write|toImage|Blob|MultipartFile" lib backen
 
 ---
 
+### Tahap G — Persiapan rilis (itch.io, Uptodown, Microsoft Store)
+
+**Status:** 🟡 sebagian (29 Nov 2026). Kode, test, dan dokumen selesai; build paket toko & uji di paket belum. Keputusan: DOCS_SPEC §16 #38.
+
+**File/folder yang dibuat atau diubah:**
+- `PRIVACY.md` + `backend/resources/views/legal/privacy.blade.php` (`GET /privacy`, publik, ID/EN, `PRIVACY_CONTACT_EMAIL`).
+- `backend` `PaymentConfigController` → `GET /api/payments/config` `{mode, is_production, demo}`; Flutter `PaymentInfo`, `CreditRepository.paymentInfo()`, label "Mode demo — pembayaran Midtrans Sandbox, tidak ada uang sungguhan" di S-09.
+- `pubspec.yaml`: `version: 1.0.0+1`, dev `msix` ^3.18.0, `ffi` ^2.2.0 (versi terkunci yang sama), `msix_config` (placeholder `GANTI_*` untuk Partner Center, `internetClient,webcam`, logo, `startup_task`).
+- `features/background/data/msix_package.dart` + `MsixStartupTaskAutostart` (WinRT `StartupTask` via PowerShell); di luar paket tetap `WindowsAutostart` (HKCU Run).
+- `android/app/build.gradle.kts` (signing release dari `android/key.properties`, fallback debug + peringatan), label `VisionGuard` (Android, Windows `Runner.rc`, judul jendela).
+- `windows/installer/visionguard.iss` (Inno Setup 6), `assets/branding/visionguard_logo.{svg,png}`, `tool/make_logo.py`, `store/` (deskripsi ID/EN, ikon, batas teks), `RELEASE.md`.
+
+**Kriteria selesai:**
+- [x] Kebijakan privasi Markdown + halaman publik `/privacy` (test `PrivacyPageTest`).
+- [x] Label Mode demo dari backend, bukan hardcode (test `PaymentConfigTest`, `credits_test`, `api_integration_test`).
+- [x] `msix` + `msix_config`; autostart MSIX = startup task, selain itu HKCU Run (test `background_test`).
+- [x] `RELEASE.md` (APK signed, ZIP/installer, MSIX `--store`, checklist per toko) dan `store/` deskripsi ID/EN.
+- [x] `flutter analyze`, `flutter test`, `php artisan test`, `pint --test` bersih; `flutter build apk --release` berhasil (kunci debug, tanpa `key.properties`).
+- [ ] `dart run msix:create --store` berhasil + uji sideload (startup task aktif/nonaktif, login ulang Windows). *(Butuh identitas Partner Center & `flutter build windows`.)*
+- [ ] Installer Inno dikompilasi & diuji (pasang, autostart, uninstall bersih).
+- [ ] Ikon aplikasi diganti dari bawaan Flutter; screenshot toko; backend HTTPS produksi + URL privasi final.
+
+**Cara verifikasi:** lihat `RELEASE.md` §1–§3.
+
+---
+
 ## 3. Prasyarat lingkungan
 
 | Kebutuhan | Dipakai di | Catatan |
@@ -411,3 +439,4 @@ Isi satu baris setiap akhir sesi (terbaru di bawah).
 | 2026-11-23 | E | Paket dipilih pengguna: `tray_manager` ^0.8.3 + `window_manager` ^0.6.0 (API native; versi baru butuh Flutter ≥ 3.50), `flutter_foreground_task` ^11.0.3; Android: service + jeda otomatis saat app tak terlihat. Dibuat `features/background/` (tray S-11, tutup jendela = sembunyi, pengingat via notifikasi saat tersembunyi, foreground service `camera`, layar mati → stop, autostart `reg.exe` + `--autostart`), `features/eye_check/` (S-07/UC-11), `features/help/` + ikon bantuan semua layar, Jeda/Lanjut, kamera bentrok → Mode Timer + coba ulang 60 dtk tanpa potong kredit. 25 test baru (216 lulus), `flutter analyze` bersih, `flutter build apk --debug` berhasil. `flutter build windows` terhenti (memori sistem hampir habis), belum terverifikasi | §16 #32–#34. `launch_at_startup` bentrok `win32` 6 → tidak dipakai. `MainActivity.kt` lama di `android/app/src/main/kotlin/com/yoga141/visionguard/` (tidak dipakai, namespace `id.ac.itk.visionguard`) sudah dihapus beserta folder kosongnya; `flutter analyze` bersih & `flutter build apk --debug` berhasil. Uji manual semua kriteria Tahap E + CPU/RAM di tray |
 | 2026-11-23 | F | Audit kebutuhan §5 & §6 di README (status jujur + lokasi kode); coverage `flutter test --coverage`: `lib/cv_engine/` 77,5 %, `lib/features/credits/` 88,7 %, `lib/` 61,0 % (tidak perlu test tambahan); backend 91 test lulus + Pint bersih, coverage tidak terukur (Herd PHP 8.5 tanpa Xdebug/PCOV). Perapian: `shared/widgets/coming_soon.dart` (tak terpakai) dihapus; pemindaian key/Server Key bersih; `.env` & `backend/.env` ter-ignore (hanya `.env.example` terlacak). DOCS_SPEC §16 #8 ditutup, #35–#37 baru, §17 diperbarui, §18 daftar revisi SRS/SDD. `HANDOFF.md` dibuat & dirujuk dari AGENTS.md. `flutter analyze` 0 issue, `flutter test` 216 lulus | Terbuka: §16 #35 (KNR-03 vs evaluasi 10 dtk), #36 (Play Billing/IAP). Isi §17 belum dipindah ke bagian utama (menunggu persetujuan). Pasang Xdebug/PCOV untuk coverage backend |
 | 2026-11-23 | F (keputusan) | Keputusan pengguna diterapkan: **#35** skor tetap tiap 10 dtk, RuleEngine dievaluasi tiap 1 dtk di `MonitoringController.tickScreenTimer` dengan metrik terakhir (tidak saat wajah hilang > 10 dtk) → pengingat ≤ 2 dtk; test baru `reminders_test` "Integrasi Mode AI (KNR-03)" (217 lulus). **#36** v1.0 didistribusikan di luar toko (APK langsung & installer Windows) dengan Midtrans; rilis Google Play/App Store wajib Play Billing/IAP (DOCS_SPEC §4.5, HANDOFF §7 P2). **§17** Saran AI jadi fitur resmi: dipindah ke §4.2/§4.3/§4.6, §5 SAI-01..03, §8.9, §10 UC-25, §11.2, §13.1, §15; §17 jadi tabel penunjuk; §18 R2/R8/R14 diperbarui; rujukan di AGENTS, README, API_CONTRACT, backend/README, komentar kode Flutter & backend. `flutter analyze` 0 issue, `php artisan test` 91 lulus, Pint bersih | Tersisa: coverage backend (Xdebug/PCOV), uji manual Tahap B–E, Play Billing/IAP bila rilis ke toko |
+| 2026-11-29 | G | Persiapan rilis itch.io/Uptodown/Microsoft Store: `PRIVACY.md` + `/privacy`; `GET /payments/config` + label "Mode demo" di S-09; `msix` ^3.18.0 (dev) + `msix_config` (identitas Partner Center = placeholder); autostart paket MSIX lewat startup task `VisionGuardStartup` (WinRT via PowerShell, deteksi paket `GetCurrentPackageFullName` lewat `ffi`), di luar paket tetap HKCU Run; signing APK dari `key.properties`; installer Inno; logo baru `assets/branding/`; `RELEASE.md`; `store/` ID/EN. Versi 1.0.0+1. 223 Flutter + 97 backend test lulus (3× berturut-turut), Pint bersih, `flutter build apk --release` berhasil. Perbaikan test flaky (sudah gagal di `11f07af` saat suite penuh): detak 1 dtk jam dinding bercampur timestamp frame tiruan di `reminders_test` KNR-03 → `screenTickerEnabledProvider` (bawaan true) dimatikan di test itu | §16 #38 (MS Store: pembayaran pihak ketiga diizinkan untuk non-game, Policy 10.8.2 — cek ulang saat submit). Terbuka: Windows masih deteksi simulasi padahal dijual di Store; ikon bawaan Flutter; build MSIX/Inno & uji paket belum; `flutter build windows` belum terverifikasi |

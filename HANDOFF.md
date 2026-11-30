@@ -15,8 +15,10 @@ kredit (ledger), pembayaran Midtrans, statistik, Saran AI (proxy Gemini), dan pa
 
 Status per kebutuhan: tabel audit di **`README.md`**. Per tahap: **`ROADMAP.md`**.
 
-**Distribusi v1.0:** di luar toko aplikasi — APK langsung (Android) dan installer Windows — dengan
-pembayaran Midtrans (DOCS_SPEC §4.5, §16 #36). Saran AI adalah fitur resmi (DOCS_SPEC §8.9, SAI-01..03).
+**Distribusi v1.0:** itch.io (APK + installer/ZIP Windows), Uptodown (APK), dan Microsoft Store (MSIX),
+semuanya dengan pembayaran Midtrans (DOCS_SPEC §4.5, §16 #36, #38). Panduan build & checklist toko:
+**`RELEASE.md`**; teks toko di `store/`; kebijakan privasi `PRIVACY.md` + `GET /privacy` (backend).
+Saran AI adalah fitur resmi (DOCS_SPEC §8.9, SAI-01..03).
 
 ## 2. Arsitektur
 
@@ -82,10 +84,10 @@ flutter run -d windows --dart-define=USE_REMOTE_API=false   # tanpa server (repo
 
 ### Verifikasi
 ```bash
-flutter analyze && flutter test            # 0 issue · 217 test
+flutter analyze && flutter test            # 0 issue · 223 test
 flutter test --coverage                    # lcov di coverage/lcov.info
 flutter build apk --debug
-cd backend && php artisan test && ./vendor/bin/pint --test    # 91 test
+cd backend && php artisan test && ./vendor/bin/pint --test    # 97 test
 ```
 
 ### Uji pembayaran Midtrans Sandbox
@@ -101,6 +103,13 @@ cd backend && php artisan test && ./vendor/bin/pint --test    # 91 test
    produksi).
 
 Langkah lengkap: `backend/README.md` § "Uji Midtrans Sandbox".
+
+Selama `MIDTRANS_IS_PRODUCTION=false` (atau mode simulasi), halaman Kredit menampilkan label
+"Mode demo — pembayaran Midtrans Sandbox, tidak ada uang sungguhan" dari `GET /api/payments/config`.
+
+### Build rilis
+APK bertanda tangan (`android/key.properties`, tidak di-commit), ZIP/installer Windows
+(`windows/installer/visionguard.iss`), MSIX Store (`dart run msix:create --store`): lihat `RELEASE.md`.
 
 ## 4. Akun demo & admin (seeder, hanya untuk pengembangan)
 
@@ -121,6 +130,7 @@ Hemat Plus (30, Rp65.000).
 | Latar belakang (tray Windows, foreground service Android), Sesi Cek Mata, autostart | 🟡 kode + test, uji manual belum |
 | Pembayaran Midtrans Sandbox | 🟡 teruji otomatis & simulasi; transaksi Sandbox asli belum |
 | Pengukuran mutu (fps, CPU/RAM, akurasi, baterai, USB-01) | ⏳ belum diukur |
+| Persiapan rilis (privasi `/privacy`, label Mode demo, `msix_config`, autostart startup task MSIX, signing APK, installer Inno, teks toko) | 🟡 kode + test & dokumen; build MSIX/installer & uji paket belum, identitas Partner Center & keystore diisi pengguna |
 
 Coverage (PML-01): `lib/cv_engine/` 77,5 %, `lib/features/credits/` 88,7 %, seluruh `lib/` 61,0 %.
 Coverage backend belum terukur (PHP tanpa Xdebug/PCOV).
@@ -140,6 +150,11 @@ Coverage backend belum terukur (PHP tanpa Xdebug/PCOV).
 - Versi paket ditahan: `tray_manager` 0.8.x / `window_manager` 0.6.x (versi baru butuh Flutter ≥ 3.50);
   `launch_at_startup` tidak dipakai (bentrok `win32` 6).
 - Reset sandi teruji dengan `MAIL_MAILER=log`; SMTP asli belum diuji. Backend belum dideploy (VPS/TLS §4.1).
+- **Ikon aplikasi** (`app_icon.ico`, ikon tray, launcher Android) masih bawaan Flutter; logo VisionGuard
+  baru ada di `assets/branding/` (dipakai MSIX & `store/assets/`).
+- Autostart paket MSIX memanggil WinRT `StartupTask` lewat PowerShell (proses anak mewarisi identitas
+  paket). Skrip teruji sampai `StartupTask.GetAsync` di luar paket; perilaku di dalam paket MSIX belum
+  diuji (RELEASE.md §3.3). Installer Inno Setup belum dikompilasi (Inno Setup tidak terpasang).
 
 ## 7. Pekerjaan lanjutan (berprioritas)
 
@@ -151,7 +166,8 @@ Coverage backend belum terukur (PHP tanpa Xdebug/PCOV).
 | P2 | Uji foreground service, layar mati, Sesi Cek Mata, kamera bentrok di HP Android |
 | P2 | Pasang Xdebug/PCOV → `php artisan test --coverage` (target ≥ 70 % untuk `MonitoringDayService`, `CreditAdjustmentService`, notifikasi pembayaran) |
 | P2 | Bila akan rilis ke **Google Play / App Store**: implementasikan Google Play Billing (Android) / In-App Purchase (iOS) untuk paket kredit — produk konsumsi per paket, verifikasi token/receipt di server (Google Play Developer API / App Store Server API), kredit ditulis ke `credit_ledger` hanya setelah verifikasi (idempoten), Midtrans tetap untuk build di luar toko. Wajib sebelum unggah ke toko (§16 #36) |
-| P2 | Siapkan paket distribusi di luar toko: APK release bertanda tangan + installer Windows (MSIX/`.exe`), backend HTTPS |
+| P1 | Rilis toko (RELEASE.md): deploy backend HTTPS + `/privacy`, ganti ikon bawaan Flutter, buat keystore + `key.properties`, isi identitas Partner Center di `msix_config`, build & uji sideload MSIX (startup task), kompilasi installer Inno, screenshot toko |
+| P1 | Windows di Microsoft Store/itch.io masih deteksi **mode simulasi**: putuskan apakah Hari Pemantauan AI/pembelian kredit di Windows dibuka sebelum deteksi asli (P3 di bawah) tersedia |
 | P2 | Deploy backend (Ubuntu 22.04 + Nginx + PHP-FPM + TLS, §4.1), ganti akun seeder, `CORS_ALLOWED_ORIGINS` |
 | P3 | Revisi SRS/SDD menurut DOCS_SPEC §18 (Saran AI sudah resmi di DOCS_SPEC §8.9) |
 | P3 | Deteksi wajah Windows (plugin kamera dengan frame stream + DLL TFLite); build & uji macOS/iOS |

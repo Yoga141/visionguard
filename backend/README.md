@@ -55,7 +55,8 @@ Paket kredit aktif: Paket Hemat (5 kredit, Rp15.000), Paket Reguler (12, Rp30.00
 | `MIDTRANS_CLIENT_KEY` | kosong | Untuk klien Snap; belum dipakai server |
 | `MIDTRANS_SIGNATURE_SECRET_KEY` | kosong | Verifikasi `signature_key` notifikasi (model access key baru). Kosong → fallback ke Server Key (format lama) + peringatan di log |
 | `MIDTRANS_MERCHANT_ID` | kosong | **Opsional**, hanya identitas akun; tidak dipakai untuk otorisasi |
-| `MIDTRANS_IS_PRODUCTION` | `false` | `false` = Sandbox |
+| `MIDTRANS_IS_PRODUCTION` | `false` | `false` = Sandbox; aplikasi menampilkan label "Mode demo" di halaman Kredit (`GET /payments/config`) |
+| `PRIVACY_CONTACT_EMAIL` | kosong | Email kontak di halaman `/privacy`; kosong → arahkan ke kontak di halaman toko |
 | `MAIL_MAILER` | `log` | Email reset sandi ditulis ke `storage/logs/laravel.log` |
 | `GEMINI_API_KEY` | kosong | Kosong → `POST /ai/advice` menjawab 503, klien memakai saran statis |
 | `GEMINI_MODEL` | `gemini-2.0-flash` | |
@@ -201,6 +202,7 @@ Hanya akun `role = admin`. Login dengan akun admin seeder.
 | GET | `/credits/status` | token | Kuota gratis, saldo, status hari ini |
 | GET | `/credit-packages` | token | Paket aktif |
 | GET | `/credits/history` | token | Order + mutasi ledger |
+| GET | `/payments/config` | token | `{mode, is_production, demo}` untuk label Mode demo (tanpa key) |
 | POST | `/orders` | token | Order pending + Snap token/redirect_url; 422 paket nonaktif; 503 |
 | GET | `/orders/{order_code}` | token | Status order (cek Status API bila pending); 404 |
 | POST | `/payments/midtrans/notification` | publik (signature) | Notifikasi Midtrans; 403 signature salah |
@@ -208,7 +210,7 @@ Hanya akun `role = admin`. Login dengan akun admin seeder.
 | GET | `/stats?range=7\|30` | token | Tren |
 | POST | `/ai/advice` | token | Proxy Gemini, hanya angka ringkasan; 429/503 |
 
-Halaman web: `/payments/finish`, `/payments/unfinish`, `/payments/error`, `/payments/simulate/{order_code}`,
+Halaman web: `/privacy` (kebijakan privasi publik, isi = `../PRIVACY.md`), `/payments/finish`, `/payments/unfinish`, `/payments/error`, `/payments/simulate/{order_code}`,
 `/reset-password/{token}`. Contoh request/response lengkap: `../API_CONTRACT.md`.
 
 ## Test

@@ -36,6 +36,7 @@ Menutup DOCS_SPEC §16 #8 dan #9. Bila bertentangan dengan `DOCS_SPEC.md`, `DOCS
 | GET | `/credits/status` | token | 200 | 401 |
 | GET | `/credit-packages` | token | 200 | 401 |
 | GET | `/credits/history` | token | 200 | 401 |
+| GET | `/payments/config` | token | 200 | 401 |
 | POST | `/orders` | token | 201 | 401, 422, 503 |
 | GET | `/orders/{order_code}` | token | 200 | 401, 404 |
 | POST | `/payments/midtrans/notification` | publik (signature) | 200 | 403, 404, 422 |
@@ -43,7 +44,7 @@ Menutup DOCS_SPEC §16 #8 dan #9. Bila bertentangan dengan `DOCS_SPEC.md`, `DOCS
 | GET | `/stats?range=7\|30` | token | 200 | 401, 422 |
 | POST | `/ai/advice` | token | 200 | 401, 422, 429, 503 |
 
-Halaman web (di luar `/api`): `/payments/finish`, `/payments/unfinish`, `/payments/error`, `/payments/simulate/{order_code}` (mode simulasi), `/reset-password/{token}`. Panel admin: `/admin` (Filament, role admin).
+Halaman web (di luar `/api`): `/privacy` (kebijakan privasi publik, sumber `PRIVACY.md`), `/payments/finish`, `/payments/unfinish`, `/payments/error`, `/payments/simulate/{order_code}` (mode simulasi), `/reset-password/{token}`. Panel admin: `/admin` (Filament, role admin).
 
 ---
 
@@ -292,6 +293,19 @@ Order dan mutasi ledger, masing-masing terbaru dulu.
 ## Pembayaran (§8.4, UC-19)
 
 Mode server (`PAYMENT_MODE`): `midtrans` (Snap Sandbox/Production) atau `simulation` (halaman bayar tiruan; otomatis dipakai bila server key kosong, ditolak di produksi). Klien memperlakukan keduanya sama: buka `redirect_url`, lalu muat ulang status.
+
+### GET /payments/config
+
+Mode pembayaran untuk label "Mode demo" di halaman Kredit (S-09). Tidak pernah berisi key.
+
+**200 OK**
+```json
+{ "mode": "midtrans", "is_production": false, "demo": true }
+```
+- `mode`: mode efektif `midtrans | simulation` (server key kosong → `simulation`).
+- `is_production`: nilai `MIDTRANS_IS_PRODUCTION`.
+- `demo` = `mode == simulation` **atau** `is_production == false` → klien menampilkan
+  "Mode demo — pembayaran Midtrans Sandbox, tidak ada uang sungguhan" (simulasi: "… pembayaran simulasi, …").
 
 ### POST /orders
 

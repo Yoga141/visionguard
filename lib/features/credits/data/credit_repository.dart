@@ -33,6 +33,9 @@ abstract class CreditRepository {
 
   /// "Muat ulang status" order (server juga mengecek Status API Midtrans).
   Future<OrderCheck> orderStatus(String orderCode);
+
+  /// `GET /payments/config`: mode pembayaran server (label "Mode demo").
+  Future<PaymentInfo> paymentInfo();
 }
 
 /// Sumber tanggal "sekarang" (bisa diganti di test).
@@ -166,6 +169,11 @@ class FakeCreditRepository implements CreditRepository {
   @override
   Future<OrderCheck> orderStatus(String orderCode) async =>
       OrderCheck(order: _orders.firstWhere((o) => o.orderCode == orderCode), balance: _balance);
+
+  /// Repository tiruan tidak pernah memakai uang sungguhan.
+  @override
+  Future<PaymentInfo> paymentInfo() async =>
+      const PaymentInfo(mode: 'fake', isProduction: false, demo: true);
 
   /// Hanya demo/test: meniru notifikasi `settlement` Midtrans (+kredit paket).
   void settleDemoOrder(String orderCode) {

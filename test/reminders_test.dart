@@ -450,6 +450,10 @@ void main() {
         systemNotifierProvider.overrideWithValue(FakeNotifier()),
         cameraSourceProvider.overrideWithValue(camera),
         faceAnalyzerProvider.overrideWithValue(analyzer),
+        // Detak dijalankan manual dengan waktu frame tiruan (t0 = sekarang + 1 jam).
+        // Detak jam dinding yang lolos saat suite berjalan lambat akan memulai
+        // durasi "terlalu dekat" 1 jam lebih awal → pengingat muncul sebelum 10 dtk.
+        screenTickerEnabledProvider.overrideWithValue(false),
       ]);
       await c.read(calibrationRepositoryProvider).save(cameraId: 'manual-cam', earBaseline: 0.3, focalPx: 600);
       await c.read(calibrationControllerProvider.notifier).restoreSaved(cameraId: 'manual-cam');

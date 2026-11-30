@@ -41,6 +41,14 @@ return [
     // Prefix kode order (orders.order_code ≤ 40 karakter).
     'order_code_prefix' => 'VG',
 
+    // Halaman /privacy (PRIVACY.md). Email kontak pengelola data; kosong → pengguna
+    // diarahkan ke kontak pengembang di halaman toko.
+    'privacy' => [
+        'contact_email' => trim((string) env('PRIVACY_CONTACT_EMAIL', '')),
+        'effective_date' => '29 November 2026',
+        'effective_date_en' => 'November 29, 2026',
+    ],
+
     // §8.9 — batas pemakaian Saran AI per pengguna.
     'ai_advice' => [
         'max_per_hour' => (int) env('AI_ADVICE_MAX_PER_HOUR', 10),

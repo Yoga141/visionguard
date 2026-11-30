@@ -8,6 +8,9 @@ Route::get('/', function () {
     return view('welcome');
 });
 
+// Kebijakan privasi publik (URL untuk itch.io, Uptodown, Microsoft Store). Sumber: PRIVACY.md di root.
+Route::view('/privacy', 'legal.privacy')->name('privacy');
+
 // §8.4 — tujuan redirect Snap (finish lewat callbacks, unfinish/error diatur di dashboard Midtrans).
 Route::get('/payments/finish', [PaymentPageController::class, 'finish'])->name('payments.finish');
 Route::get('/payments/unfinish', [PaymentPageController::class, 'unfinish'])->name('payments.unfinish');

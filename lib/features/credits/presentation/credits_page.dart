@@ -114,7 +114,12 @@ class _BalanceTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = state.status;
     final theme = Theme.of(context);
+    final demoLabel = state.paymentInfo?.demoLabel;
     return _page([
+      if (demoLabel != null) ...[
+        _DemoModeBanner(label: demoLabel),
+        const SizedBox(height: 12),
+      ],
       if (state.pendingOrder != null) ...[
         _PendingOrderCard(order: state.pendingOrder!, checking: state.checkingOrder),
         const SizedBox(height: 12),
@@ -402,5 +407,26 @@ class _HistoryTab extends StatelessWidget {
       Text('Pemakaian kuota gratis tidak memotong kredit sehingga tidak tercatat di mutasi.',
           style: theme.textTheme.bodySmall),
     ]);
+  }
+}
+
+/// Label "Mode demo" (dari `GET /payments/config`, bukan hardcode): pembayaran
+/// Midtrans Sandbox/simulasi, tidak ada uang sungguhan.
+class _DemoModeBanner extends StatelessWidget {
+  const _DemoModeBanner({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      key: const Key('payment-demo-banner'),
+      margin: EdgeInsets.zero,
+      color: scheme.tertiaryContainer,
+      child: ListTile(
+        leading: Icon(Icons.science_outlined, color: scheme.onTertiaryContainer),
+        title: Text(label, style: TextStyle(color: scheme.onTertiaryContainer, fontWeight: FontWeight.w600)),
+      ),
+    );
   }
 }

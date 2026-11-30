@@ -168,3 +168,28 @@ class OrderCheck {
   final CreditOrder order;
   final int balance;
 }
+
+/// Respons `GET /payments/config`: mode pembayaran server untuk label
+/// "Mode demo" di halaman Kredit. Tidak pernah berisi key.
+class PaymentInfo {
+  const PaymentInfo({required this.mode, required this.isProduction, required this.demo});
+
+  /// `midtrans` | `simulation` | `fake` (repository tiruan).
+  final String mode;
+
+  /// Nilai `MIDTRANS_IS_PRODUCTION` di server.
+  final bool isProduction;
+
+  /// Tidak ada uang sungguhan (Sandbox, simulasi, atau tiruan).
+  final bool demo;
+
+  /// Teks label untuk halaman Kredit; `null` bila pembayaran sungguhan.
+  String? get demoLabel {
+    if (!demo) return null;
+    return switch (mode) {
+      'midtrans' => 'Mode demo — pembayaran Midtrans Sandbox, tidak ada uang sungguhan',
+      'simulation' => 'Mode demo — pembayaran simulasi, tidak ada uang sungguhan',
+      _ => 'Mode demo — data tiruan, tidak ada uang sungguhan',
+    };
+  }
+}

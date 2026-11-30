@@ -13,7 +13,7 @@ Instruksi tunggal untuk semua AI coding assistant (Claude Code, OpenCode, Antigr
 
 ## 2. Ringkasan proyek
 
-VisionGuard adalah aplikasi Flutter (Windows, macOS, Android, iOS) untuk deteksi dini kelelahan mata digital. Kamera dipakai untuk menghitung blink rate, PERCLOS, dan jarak wajah ke layar secara *on-device*, lalu digabung menjadi skor kelelahan 0–100 yang memicu pengingat. Backend Laravel + MySQL ada di folder `backend/` (akun, kredit, statistik, Saran AI, Midtrans, panel admin Filament, reset sandi). Tahap A–F sudah dikerjakan; v1.0 didistribusikan di luar toko (APK langsung & installer Windows) dengan Midtrans (DOCS_SPEC §4.5, §16 #36). Sisa pekerjaan (uji perangkat, Sandbox, Play Billing/IAP untuk rilis toko) ada di `HANDOFF.md` §7.
+VisionGuard adalah aplikasi Flutter (Windows, macOS, Android, iOS) untuk deteksi dini kelelahan mata digital. Kamera dipakai untuk menghitung blink rate, PERCLOS, dan jarak wajah ke layar secara *on-device*, lalu digabung menjadi skor kelelahan 0–100 yang memicu pengingat. Backend Laravel + MySQL ada di folder `backend/` (akun, kredit, statistik, Saran AI, Midtrans, panel admin Filament, reset sandi). Tahap A–F sudah dikerjakan; v1.0 disiapkan untuk rilis ke itch.io, Uptodown, dan Microsoft Store (MSIX) dengan Midtrans (DOCS_SPEC §4.5, §16 #36, #38); build & checklist di `RELEASE.md`, kebijakan privasi di `PRIVACY.md` (+ `/privacy` backend). Sisa pekerjaan (uji perangkat, Sandbox, Play Billing/IAP untuk rilis toko) ada di `HANDOFF.md` §7.
 
 ## 3. Stack
 
@@ -39,7 +39,7 @@ VisionGuard adalah aplikasi Flutter (Windows, macOS, Android, iOS) untuk deteksi
 backend/
 ├── app/Filament/Resources/    # CreditPackages (A-01), Orders (A-02, baca saja), Users (A-03 + Sesuaikan kredit)
 ├── app/Http/Controllers/Api/  # Auth, PasswordReset, Account, MonitoringDay, Credit, Order,
-│                              # PaymentNotification, Stats, AiAdvice
+│                              # PaymentNotification, PaymentConfig (label Mode demo), Stats, AiAdvice
 ├── app/Http/Controllers/Web/  # PaymentPage (finish/unfinish/error/simulate), PasswordResetPage
 ├── app/Http/Requests/         # Form Request per endpoint (validasi)
 ├── app/Http/Resources/        # format JSON (datar, tanpa "data")
@@ -52,13 +52,13 @@ backend/
 │                              # CreditAdjustmentService (§8.5), PasswordResetService
 ├── app/Services/Payments/     # PaymentManager (mode), MidtransGateway, SimulationGateway,
 │                              # PaymentNotificationService (signature SHA-512, idempoten)
-├── resources/views/           # halaman web pembayaran & form reset sandi
+├── resources/views/           # halaman web pembayaran, form reset sandi, legal/privacy (/privacy)
 ├── config/visionguard.php     # satu-satunya tempat aturan bisnis server (kuota, lockout, rate limit AI)
 ├── database/migrations/       # 7 tabel §12.2 (+ orders.created_at, §16 #18)
 ├── database/seeders/          # admin, demo, 3 paket aktif
 ├── routes/api.php, routes/web.php
 └── tests/Feature/             # Auth, MonitoringDay, Credit, Stats, Account, AiAdvice, PasswordReset,
-                               # AdminPanel, Payments/{Order, PaymentNotification, PaymentMode}
+                               # AdminPanel, PrivacyPage, Payments/{Order, PaymentNotification, PaymentMode, PaymentConfig}
 ```
 
 Aturan backend: saldo selalu `SUM(credit_ledger.delta)`; ledger tidak pernah di-update/delete (kecuali anonimisasi FK saat hapus akun); tidak ada kolom gambar; hanya angka ringkasan §8.9 yang diteruskan ke Gemini; kredit pembelian hanya dari notifikasi bersignature valid (`PaymentNotificationService`), jangan menambah kredit di tempat lain. **Key (Midtrans, Gemini, SMTP) hanya di `backend/.env`**: jangan diminta, ditebak, ditulis di kode/test/dokumen, atau dicetak; akses lewat `config('services.*')`. Test memakai key dummy (`phpunit.xml` mengosongkan key asli). Diagnosis pembayaran: `php artisan payments:check [--ping]` (hanya mode & ADA/KOSONG, tidak pernah mencetak key). Signature notifikasi Midtrans memakai `MIDTRANS_SIGNATURE_SECRET_KEY` (fallback Server Key bila kosong); Server Key hanya untuk otorisasi API (DOCS_SPEC §16 #30). Instruksi AI hanya ada di `AGENTS.md` root ini; **jangan** menambah `CLAUDE.md`/`AGENTS.md` di `backend/` dan jangan memasang Laravel Boost.
@@ -97,7 +97,8 @@ lib/
 │   │                     # menu murni), tray_actions (Jeda/Lanjut, Fokus, Logout), background_coordinator
 │   │                     # (Mode AI → foreground service; layar mati → stopForScreenOff),
 │   │                     # autostart_controller; data/foreground_service (gateway + Android),
-│   │                     # screen_state (EventChannel), autostart_service (WindowsAutostart);
+│   │                     # screen_state (EventChannel), autostart_service (WindowsAutostart /
+│   │                     # MsixStartupTaskAutostart), msix_package (deteksi MSIX via FFI);
 │   │                     # presentation/desktop_tray (TrayIcon + tutup jendela = sembunyi)
 │   ├── eye_check/        # S-07/UC-11 (mobile): application/eye_check_session (BR/PERCLOS/jarak
 │   │                     # atas seluruh 2 mnt), eye_check_controller (status hari → aktivasi →

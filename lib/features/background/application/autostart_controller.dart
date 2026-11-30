@@ -47,6 +47,9 @@ class AutostartController extends Notifier<AutostartState> {
       } catch (e) {
         debugPrint('Gagal menyimpan pengaturan autostart: $e');
       }
+    } on AutostartBlockedException catch (e) {
+      // Paket MSIX: startup task dimatikan pengguna/kebijakan → arahkan ke Pengaturan Windows.
+      state = AutostartState(supported: true, enabled: !enabled, error: e.message);
     } catch (e) {
       state = AutostartState(
           supported: true, enabled: !enabled, error: 'Gagal mengubah autostart. Coba lagi.');

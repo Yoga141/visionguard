@@ -94,6 +94,9 @@ class ApiCreditRepository implements CreditRepository {
     return OrderCheck(order: orderFromJson(order), balance: _int(res['credit_balance']));
   }
 
+  @override
+  Future<PaymentInfo> paymentInfo() async => paymentInfoFromJson(await _api.get('/payments/config'));
+
   Future<Map<String, dynamic>> _historyOnce() =>
       _history ??= _api.get('/credits/history').whenComplete(() => _history = null);
 
@@ -137,6 +140,16 @@ class ApiCreditRepository implements CreditRepository {
         monitoringDayId: m['monitoring_day_id'] is int ? m['monitoring_day_id'] as int : null,
         note: m['note'] is String ? m['note'] as String : null,
       );
+
+  /// `demo` tidak ada → diturunkan dari `is_production` (bukan produksi = demo).
+  static PaymentInfo paymentInfoFromJson(Map<String, dynamic> m) {
+    final isProduction = m['is_production'] == true;
+    return PaymentInfo(
+      mode: m['mode'] is String ? m['mode'] as String : 'midtrans',
+      isProduction: isProduction,
+      demo: m['demo'] is bool ? m['demo'] as bool : !isProduction,
+    );
+  }
 
   static CreditStatus _emptyStatus() => CreditStatus(
         today: '',

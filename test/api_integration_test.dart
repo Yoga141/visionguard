@@ -263,6 +263,23 @@ void main() {
       expect(check.balance, 9);
     });
 
+    test('GET /payments/config → label Mode demo dari server', () async {
+      final sandbox = client({
+        'GET /payments/config': (status: 200, body: {'mode': 'midtrans', 'is_production': false, 'demo': true}),
+      });
+      final info = await ApiCreditRepository(sandbox.api, deviceId: () async => 7).paymentInfo();
+      expect((info.mode, info.isProduction, info.demo), ('midtrans', false, true));
+      expect(info.demoLabel, 'Mode demo — pembayaran Midtrans Sandbox, tidak ada uang sungguhan');
+
+      final prod = client({
+        'GET /payments/config': (status: 200, body: {'mode': 'midtrans', 'is_production': true, 'demo': false}),
+      });
+      expect((await ApiCreditRepository(prod.api, deviceId: () async => 7).paymentInfo()).demoLabel, isNull);
+
+      expect(ApiCreditRepository.paymentInfoFromJson({'mode': 'simulation', 'is_production': false}).demoLabel,
+          'Mode demo — pembayaran simulasi, tidak ada uang sungguhan');
+    });
+
     test('POST /orders 422 paket nonaktif dilempar sebagai ValidationException', () async {
       final c = client({
         'POST /orders': (

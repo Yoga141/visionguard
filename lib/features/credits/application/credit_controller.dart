@@ -18,6 +18,7 @@ class CreditState {
     this.pendingOrder,
     this.checkingOrder = false,
     this.buyingPackageId,
+    this.paymentInfo,
   });
 
   /// Status terakhir yang berhasil dimuat (tetap ditampilkan saat offline).
@@ -37,6 +38,10 @@ class CreditState {
   /// Paket yang sedang dibuatkan order (tombol Beli menampilkan progres).
   final int? buyingPackageId;
 
+  /// Mode pembayaran server (`GET /payments/config`); `null` = belum/tidak
+  /// dapat dimuat → label "Mode demo" tidak ditampilkan.
+  final PaymentInfo? paymentInfo;
+
   CreditState copyWith({
     CreditStatus? status,
     List<CreditPackage>? packages,
@@ -50,6 +55,7 @@ class CreditState {
     bool? checkingOrder,
     int? buyingPackageId,
     bool clearBuying = false,
+    PaymentInfo? paymentInfo,
   }) =>
       CreditState(
         status: status ?? this.status,
@@ -61,6 +67,7 @@ class CreditState {
         pendingOrder: clearPendingOrder ? null : (pendingOrder ?? this.pendingOrder),
         checkingOrder: checkingOrder ?? this.checkingOrder,
         buyingPackageId: clearBuying ? null : (buyingPackageId ?? this.buyingPackageId),
+        paymentInfo: paymentInfo ?? this.paymentInfo,
       );
 }
 
@@ -102,6 +109,7 @@ class CreditController extends Notifier<CreditState> {
   Future<void> refresh() async {
     if (_disposed) return;
     _set(state.copyWith(loading: true, clearError: true));
+    _loadPaymentInfo();
     try {
       final results = await Future.wait<Object>([
         _repo.status(),
@@ -123,6 +131,17 @@ class CreditController extends Notifier<CreditState> {
     } catch (e) {
       // Offline → data terakhir + waktu pembaruan (alur alternatif UC-18).
       _set(state.copyWith(loading: false, error: _loadError(e)));
+    }
+  }
+
+  /// Label "Mode demo" diambil dari server (bukan hardcode). Gagal (offline,
+  /// backend lama tanpa endpoint) → label lama tetap/tidak tampil, tanpa error.
+  Future<void> _loadPaymentInfo() async {
+    try {
+      final info = await _repo.paymentInfo();
+      _set(state.copyWith(paymentInfo: info));
+    } catch (e) {
+      debugPrint('CreditController: mode pembayaran tidak dapat dimuat (${e.runtimeType}).');
     }
   }
 

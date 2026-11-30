@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>VisionGuard</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2AA894"/>
+      <stop offset="1" stop-color="#13554C"/>
+    </linearGradient>
+    <clipPath id="eye">
+      <path d="M106 256 A174.85 174.85 0 0 1 406 256 A174.85 174.85 0 0 1 106 256 Z"/>
+    </clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <path d="M106 256 A174.85 174.85 0 0 1 406 256 A174.85 174.85 0 0 1 106 256 Z" fill="#FFFFFF"/>
+  <g clip-path="url(#eye)">
+    <circle cx="256" cy="256" r="72" fill="#1F7A6D"/>
+    <circle cx="256" cy="256" r="32" fill="#0B2E29"/>
+  </g>
+  <circle cx="280" cy="232" r="12" fill="#FFFFFF"/>
+</svg>

@@ -10,8 +10,8 @@ Legenda: ✅ selesai (kode + test otomatis) · 🟡 sebagian (kode ada, uji manu
 fitur belum) · ⏳ belum. Backend Laravel di `backend/` (lihat `backend/README.md`, `API_CONTRACT.md`);
 aplikasi memakainya secara bawaan. Detail tahap: `ROADMAP.md`. Serah terima: `HANDOFF.md`.
 
-Verifikasi terakhir: `flutter analyze` 0 issue · `flutter test` 217 lulus · `php artisan test` 91 lulus ·
-Pint bersih · `flutter build apk --debug` berhasil. Coverage: `lib/cv_engine/` 77,5 %,
+Verifikasi terakhir (29 Nov 2026): `flutter analyze` 0 issue · `flutter test` 223 lulus · `php artisan test` 97 lulus ·
+Pint bersih · `flutter build apk --release` berhasil (kunci debug; signing rilis lewat `android/key.properties`). Coverage: `lib/cv_engine/` 77,5 %,
 `lib/features/credits/` 88,7 % (PML-01); coverage backend tidak terukur (PHP tanpa Xdebug/PCOV).
 
 ### Kebutuhan fungsional (DOCS_SPEC §5)
@@ -44,12 +44,12 @@ Pint bersih · `flutter build apk --debug` berhasil. Coverage: `lib/cv_engine/` 
 | STK-01 | ✅ | `metrics_repository.dailySummary`, `statistics_page` | Durasi, rata-rata BR/jarak/skor, pengingat, istirahat |
 | STK-02 | ✅ | `statistics_page` (`fl_chart`) | 7/30 hari, "data belum cukup" < 2 hari |
 | STK-03 | ✅ | `stats/application/sync_service.dart`; `backend` `StatsService` | Batch `POST /stats/daily`, offline → lokal |
-| KRD-01 | ✅ | `credits_page`, `GET /credits/status` | Saldo dari ledger server |
+| KRD-01 | ✅ | `credits_page`, `GET /credits/status`, `GET /payments/config` | Saldo dari ledger server; label "Mode demo" bila Midtrans Sandbox/simulasi |
 | KRD-02 | 🟡 | `credit_controller.buy`; `backend` `OrderService`, `MidtransGateway` | Teruji otomatis & mode simulasi; transaksi Sandbox asli belum diuji manual |
 | KRD-03 | 🟡 | `backend` `PaymentNotificationService` | Signature SHA-512 + idempoten teruji otomatis; notifikasi Sandbox asli belum |
 | KRD-04 | ✅ | `credits_page`, `GET /credits/history` | Order + ledger |
 | PGT-01 | ✅ | `settings_controller`, `settings_page` | τ 0,65/0,70/0,75; interval 10–60 mnt; jenis pengingat |
-| PGT-02 | 🟡 | `background/data/autostart_service.dart`, `autostart_controller` | Windows (`HKCU\…\Run`); macOS belum; belum diuji login ulang |
+| PGT-02 | 🟡 | `background/data/autostart_service.dart`, `msix_package.dart`, `autostart_controller` | Windows: ZIP/installer → `HKCU\…\Run`; paket MSIX → startup task `VisionGuardStartup` (§16 #38); macOS belum; belum diuji login ulang / di paket MSIX |
 | ADM-01 | ✅ | `backend/app/Filament/Resources/CreditPackages` | Paket pernah dibeli tidak bisa dihapus |
 | ADM-02 | ✅ | Filament `Orders` (baca saja), `Users` | Filter status & tanggal |
 | ADM-03 | ✅ | Filament `Users` → "Sesuaikan kredit", `CreditAdjustmentService` | Alasan wajib, saldo akhir ≥ 0 |
@@ -117,6 +117,17 @@ Akun demo (seeder backend, juga terisi otomatis di form login build debug):
 
 Saran AI langsung ke Gemini tanpa server (debug saja):
 `flutter run -d windows --dart-define=USE_REMOTE_API=false --dart-define=GEMINI_API_KEY=<key>`.
+
+## Rilis (itch.io, Uptodown, Microsoft Store)
+
+Panduan lengkap: **`RELEASE.md`** — APK bertanda tangan (`android/key.properties`, di-ignore Git),
+ZIP & installer Windows (`windows/installer/visionguard.iss`, Inno Setup 6), dan MSIX untuk Microsoft
+Store (`dart run msix:create --store`, `msix_config` di `pubspec.yaml`; identitas Partner Center diisi
+sendiri). Teks & ikon toko di `store/`. Kebijakan privasi: `PRIVACY.md`, versi publik di backend
+`GET /privacy`. Logo: `assets/branding/visionguard_logo.svg` (PNG dibuat `python tool/make_logo.py`).
+
+Belum siap: ikon aplikasi (`app_icon.ico`, tray, launcher Android) masih bawaan Flutter; deteksi wajah
+Windows masih mode simulasi; backend produksi HTTPS belum dideploy.
 
 ## Struktur Folder
 
@@ -194,7 +205,7 @@ dari bundel yang sama tidak dipakai. Runtime: `tflite_flutter` 0.12.1 (LiteRT 1.
 
 | Platform | Perilaku |
 |---|---|
-| **Windows** | Tombol tutup jendela menyembunyikan aplikasi ke **system tray** (pemberitahuan sekali). Klik ikon membuka jendela; klik kanan membuka menu: status, Jeda/Lanjut, Mode Fokus 30/60/90/120 (+ Akhiri), Buka Dashboard, Logout, Keluar. Selama tersembunyi, pengingat dikirim sebagai **notifikasi sistem**. **Autostart** di Pengaturan menulis `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VisionGuard` dengan argumen `--autostart` (aplikasi langsung ke tray). |
+| **Windows** | Tombol tutup jendela menyembunyikan aplikasi ke **system tray** (pemberitahuan sekali). Klik ikon membuka jendela; klik kanan membuka menu: status, Jeda/Lanjut, Mode Fokus 30/60/90/120 (+ Akhiri), Buka Dashboard, Logout, Keluar. Selama tersembunyi, pengingat dikirim sebagai **notifikasi sistem**. **Autostart** di Pengaturan menulis `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VisionGuard` dengan argumen `--autostart` (aplikasi langsung ke tray); di paket MSIX (Microsoft Store) memakai startup task `VisionGuardStartup` dan dapat dimatikan pengguna di Pengaturan Windows → Aplikasi → Startup. |
 | **Android** | Selama Mode AI berjalan: **foreground service** (`flutter_foreground_task`, tipe `camera`) + notifikasi permanen berisi status. **Layar mati → pemantauan berhenti** (BroadcastReceiver di `MainActivity.kt`, KDL-02). Plugin `camera` (CameraX) menutup kamera saat aplikasi tidak terlihat; pemantauan otomatis dijeda ("wajah tidak terdeteksi", PMT-05) dan kamera menyala lagi saat aplikasi dibuka. **Sesi Cek Mata** 2 menit dari Dashboard. |
 | macOS / iOS | Belum: tray macOS & autostart macOS tidak diaktifkan; iOS tidak mendukung foreground service kamera. |
 
@@ -204,7 +215,8 @@ layar tersebut (bisa dibuka tanpa login).
 
 Paket baru: `tray_manager` ^0.8.3, `window_manager` ^0.6.0 (versi lebih baru butuh Flutter ≥ 3.50),
 `flutter_foreground_task` ^11.0.3. `launch_at_startup` tidak dipakai karena bentrok `win32` 6
-(`flutter_secure_storage`); autostart memakai `reg.exe` bawaan Windows.
+(`flutter_secure_storage`); autostart memakai `reg.exe` bawaan Windows, atau startup task MSIX bila
+berjalan sebagai paket Microsoft Store (`ffi` ^2.2.0 untuk `GetCurrentPackageFullName`; dev: `msix` ^3.18.0).
 
 ## Catatan Privasi
 
