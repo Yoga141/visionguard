@@ -11,7 +11,9 @@ import '../../../cv_engine/distance_estimator.dart';
 import '../../../cv_engine/face_analyzer.dart';
 import '../data/calibration_repository.dart';
 
-enum CalibrationStep { idle, preparing, ready, eyeRecording, eyeDone, distanceRecording, done }
+/// [error]: kamera tidak bisa dipakai atau deteksi wajah tidak tersedia;
+/// pesan menjelaskan penyebabnya dan halaman menawarkan "Coba lagi".
+enum CalibrationStep { idle, preparing, error, ready, eyeRecording, eyeDone, distanceRecording, done }
 
 class CalibrationState {
   final CalibrationStep step;
@@ -21,8 +23,10 @@ class CalibrationState {
   final bool focalIsEstimated; // true jika kalibrasi jarak dilewati
   final double? liveEar;
   final bool faceDetected;
-  /// true hanya jika kamera asli benar-benar menyala (bukan mode simulasi).
+  /// true hanya jika kamera asli benar-benar menyala.
   final bool usingRealCamera;
+  /// true bila frame tiruan dipakai (hanya test / `VG_SIMULATION` debug).
+  final bool simulated;
   /// Kamera tempat [baselineEar] & [focalLengthPx] diukur (KLB-04).
   final String? cameraId;
   final String? message;
@@ -36,6 +40,7 @@ class CalibrationState {
     this.liveEar,
     this.faceDetected = false,
     this.usingRealCamera = false,
+    this.simulated = false,
     this.cameraId,
     this.message,
   });
@@ -53,6 +58,7 @@ class CalibrationState {
     double? liveEar,
     bool? faceDetected,
     bool? usingRealCamera,
+    bool? simulated,
     String? cameraId,
     String? message,
   }) =>
@@ -65,6 +71,7 @@ class CalibrationState {
         liveEar: liveEar ?? this.liveEar,
         faceDetected: faceDetected ?? this.faceDetected,
         usingRealCamera: usingRealCamera ?? this.usingRealCamera,
+        simulated: simulated ?? this.simulated,
         cameraId: cameraId ?? this.cameraId,
         message: message ?? this.message,
       );
@@ -141,8 +148,26 @@ class CalibrationController extends Notifier<CalibrationState> {
   Future<void> startCamera() async {
     if (_sub != null) return;
     state = state.copyWith(step: CalibrationStep.preparing, message: 'Menyiapkan kamera dan model...');
-    await _analyzer.load();
+    try {
+      await _analyzer.load();
+    } catch (e) {
+      state = state.copyWith(
+          step: CalibrationStep.error, message: 'Deteksi wajah tidak dapat dijalankan: $e');
+      return;
+    }
     await _camera.start();
+    if (_camera.failure != CameraFailure.none && !_camera.simulatedFrames) {
+      // Kamera tidak ada / izin ditolak / dipakai aplikasi lain: pesan jelas,
+      // tanpa beralih ke frame tiruan.
+      final failure = _camera.failure;
+      await _camera.stop();
+      state = state.copyWith(
+        step: CalibrationStep.error,
+        usingRealCamera: false,
+        message: cameraFailureMessage(failure),
+      );
+      return;
+    }
     _sub = _camera.frames.listen(_onFrame);
 
     // KLB-04: kalibrasi milik kamera lain → pakai kalibrasi kamera ini bila
@@ -161,22 +186,27 @@ class CalibrationController extends Notifier<CalibrationState> {
               ? CalibrationStep.ready
               : CalibrationStep.eyeDone,
       usingRealCamera: _camera.usingRealCamera,
+      simulated: _camera.simulatedFrames,
       message: cameraChanged
           ? 'Kamera berbeda terdeteksi. Lakukan kalibrasi ulang.'
-          : !_camera.usingRealCamera
-          ? 'Kamera tidak tersedia — memakai frame simulasi.'
-          : _camera.streamingRealFrames
-              ? 'Kamera aktif. Posisikan wajah di tengah layar.'
-              : 'Kamera aktif. Analisis wajah memakai frame simulasi '
-                  '(image stream belum didukung di platform ini).',
+          : _camera.simulatedFrames
+              ? 'Mode simulasi (test/debug): frame tiruan, tanpa kamera.'
+              : 'Kamera aktif. Posisikan wajah di tengah layar.',
     );
+  }
+
+  /// Setelah [CalibrationStep.error]: coba buka kamera & model lagi.
+  Future<void> retryCamera() async {
+    await stopCamera();
+    state = state.copyWith(step: CalibrationStep.idle);
+    await startCamera();
   }
 
   Future<void> stopCamera() async {
     await _sub?.cancel();
     _sub = null;
     await _camera.stop();
-    state = state.copyWith(usingRealCamera: false);
+    state = state.copyWith(usingRealCamera: false, simulated: false);
   }
 
   void startEyeCalibration() {
@@ -216,6 +246,7 @@ class CalibrationController extends Notifier<CalibrationState> {
     state = CalibrationState(
       step: _sub == null ? CalibrationStep.idle : CalibrationStep.ready,
       usingRealCamera: _camera.usingRealCamera,
+      simulated: _camera.simulatedFrames,
     );
   }
 
@@ -225,6 +256,8 @@ class CalibrationController extends Notifier<CalibrationState> {
     try {
       _lastFrameWidth = frame.width;
       final result = await _analyzer.analyze(frame);
+      if (_sub == null) return; // kamera dimatikan selama analisis
+      _camera.markAnalyzed(frame);
       final valid = BlinkAnalyzer.isValidFrame(result);
       final ear = valid ? BlinkAnalyzer.averageEar(result.landmarks) : null;
       state = state.copyWith(liveEar: ear, faceDetected: valid);

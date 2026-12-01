@@ -45,6 +45,14 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+; Deteksi wajah butuh runtime TFLite & pengambil frame (RELEASE.md §2.0): gagal compile bila hilang.
+#if !FileExists(BuildDir + "\libtensorflowlite_c-win.dll")
+  #error libtensorflowlite_c-win.dll tidak ada di folder Release (dibundel flutter_litert; jalankan flutter build windows --release)
+#endif
+#if !FileExists(BuildDir + "\dartcv.dll")
+  #error dartcv.dll tidak ada di folder Release (opencv_dart native assets)
+#endif
+
 [Files]
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#VcDir}\msvcp140.dll"; DestDir: "{app}"; Flags: ignoreversion

@@ -25,8 +25,9 @@ class CameraActiveBadge extends StatelessWidget {
   }
 }
 
-/// Label kecil pengganti [CameraActiveBadge] saat kamera asli tidak menyala
-/// dan CV Engine memakai frame simulasi.
+/// Label kecil pengganti [CameraActiveBadge] saat CV Engine memakai frame &
+/// analyzer tiruan. Hanya muncul di `flutter test` dan build debug dengan
+/// `--dart-define=VG_SIMULATION=true`; build release tidak pernah memakainya.
 class SimulationModeBadge extends StatelessWidget {
   const SimulationModeBadge({super.key});
 

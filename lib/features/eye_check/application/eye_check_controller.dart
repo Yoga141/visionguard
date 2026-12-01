@@ -148,14 +148,18 @@ class EyeCheckController extends AutoDisposeNotifier<EyeCheckState> {
     // Kamera hanya bisa dipakai satu pihak: pemantauan yang berjalan dihentikan.
     await ref.read(monitoringControllerProvider.notifier).stop();
     final analyzer = ref.read(faceAnalyzerProvider);
-    await analyzer.load();
+    try {
+      await analyzer.load();
+    } catch (e) {
+      state = EyeCheckState(
+          phase: EyeCheckPhase.error, message: 'Deteksi wajah tidak dapat dijalankan: $e');
+      return;
+    }
     await _camera.start();
-    if (_camera.failure == CameraFailure.unavailable ||
-        _camera.failure == CameraFailure.permissionDenied) {
+    if (_camera.failure != CameraFailure.none && !_camera.simulatedFrames) {
+      final failure = _camera.failure;
       await _camera.stop();
-      state = const EyeCheckState(
-          phase: EyeCheckPhase.error,
-          message: 'Kamera tidak dapat dibuka (dipakai aplikasi lain atau izin ditolak).');
+      state = EyeCheckState(phase: EyeCheckPhase.error, message: cameraFailureMessage(failure));
       return;
     }
     _session = EyeCheckSession(
@@ -175,6 +179,7 @@ class EyeCheckController extends AutoDisposeNotifier<EyeCheckState> {
       _busy = true;
       try {
         final r = await analyzer.analyze(frame);
+        _camera.markAnalyzed(frame);
         _session?.add(r);
       } finally {
         _busy = false;

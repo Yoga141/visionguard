@@ -1,12 +1,12 @@
-import 'package:camera/camera.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/router.dart';
+import '../../../cv_engine/camera_source.dart';
 import '../../../cv_engine/cv_providers.dart';
 import '../../../shared/widgets/camera_active_badge.dart';
+import '../../../shared/widgets/camera_preview_view.dart';
 import '../../settings/application/settings_controller.dart';
 import '../application/calibration_controller.dart';
 import '../../../shared/widgets/help_button.dart';
@@ -51,7 +51,8 @@ class _CalibrationPageState extends ConsumerState<CalibrationPage> {
           const HelpButton(topic: HelpTopic.kalibrasi),
           if (s.usingRealCamera)
             const Padding(padding: EdgeInsets.only(right: 12), child: CameraActiveBadge())
-          else if (s.step != CalibrationStep.idle && s.step != CalibrationStep.preparing)
+          else if (s.simulated)
+            // Hanya test / VG_SIMULATION (debug); tidak pernah di build release.
             const Padding(
               padding: EdgeInsets.only(right: 12),
               child: Center(child: SimulationModeBadge()),
@@ -68,8 +69,8 @@ class _CalibrationPageState extends ConsumerState<CalibrationPage> {
                 _StepIndicator(step: s.step),
                 const SizedBox(height: 16),
                 _Preview(
-                  controller: camera.controller,
-                  usingRealCamera: s.usingRealCamera,
+                  camera: camera,
+                  error: s.step == CalibrationStep.error,
                   faceDetected: s.faceDetected,
                 ),
                 const SizedBox(height: 12),
@@ -114,6 +115,15 @@ class _CalibrationPageState extends ConsumerState<CalibrationPage> {
       case CalibrationStep.idle:
       case CalibrationStep.preparing:
         return const [Center(child: CircularProgressIndicator())];
+      case CalibrationStep.error:
+        return [
+          FilledButton.icon(
+            key: const Key('calibration-retry'),
+            onPressed: _controller.retryCamera,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Coba lagi'),
+          ),
+        ];
       case CalibrationStep.ready:
         return [
           const Text('Langkah 1 - Kalibrasi Mata\nDuduk tegak dan tatap layar seperti biasa. '
@@ -181,17 +191,13 @@ class _StepIndicator extends StatelessWidget {
 }
 
 class _Preview extends StatelessWidget {
-  const _Preview({required this.controller, required this.usingRealCamera, required this.faceDetected});
-  final CameraController? controller;
-  final bool usingRealCamera;
+  const _Preview({required this.camera, required this.error, required this.faceDetected});
+  final CameraSource camera;
+  final bool error;
   final bool faceDetected;
-
-  static bool get _isMobile =>
-      defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
     final scheme = Theme.of(context).colorScheme;
     return AspectRatio(
       aspectRatio: 4 / 3,
@@ -200,39 +206,23 @@ class _Preview extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (usingRealCamera && c != null && c.value.isInitialized)
-              FittedBox(
-                fit: BoxFit.cover,
-                child: _isMobile
-                    // Mobile: previewSize dilaporkan landscape, layar portrait.
-                    ? SizedBox(
-                        width: c.value.previewSize?.height ?? 480,
-                        height: c.value.previewSize?.width ?? 640,
-                        child: CameraPreview(c),
-                      )
-                    // Desktop (Windows): tidak ada rotasi perangkat. CameraPreview
-                    // menganggap orientasi portrait sehingga gambar terdistorsi,
-                    // jadi tekstur pratinjau dipakai langsung pada ukuran aslinya.
-                    : SizedBox(
-                        width: c.value.previewSize?.width ?? 640,
-                        height: c.value.previewSize?.height ?? 480,
-                        child: c.buildPreview(),
-                      ),
-              )
-            else
-              Container(
+            CameraPreviewView(
+              camera: camera,
+              placeholder: Container(
                 color: scheme.surfaceContainerHighest,
-                child: const Center(
+                child: Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.face_retouching_natural, size: 64),
-                      SizedBox(height: 8),
-                      Text('Pratinjau simulasi\n(kamera tidak tersedia)', textAlign: TextAlign.center),
+                      Icon(error ? Icons.videocam_off_outlined : Icons.face_retouching_natural, size: 64),
+                      const SizedBox(height: 8),
+                      Text(error ? 'Kamera tidak tersedia' : 'Menyiapkan kamera...',
+                          textAlign: TextAlign.center),
                     ],
                   ),
                 ),
               ),
+            ),
             // Panduan posisi wajah
             Center(
               child: FractionallySizedBox(

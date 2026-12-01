@@ -6,8 +6,10 @@ import 'package:go_router/go_router.dart';
 import '../../../app/router.dart';
 import '../../../app/theme.dart';
 import '../../../core/constants/cv_constants.dart';
+import '../../../cv_engine/cv_providers.dart';
 import '../../../cv_engine/fatigue_scorer.dart';
 import '../../../shared/widgets/camera_active_badge.dart';
+import '../../../shared/widgets/camera_preview_view.dart';
 import '../../ai_assistant/data/ai_advice_repository.dart';
 import '../../ai_assistant/presentation/ai_advice_card.dart';
 import '../../auth/application/auth_controller.dart';
@@ -38,7 +40,8 @@ class DashboardPage extends ConsumerWidget {
         actions: [
           if (m.cameraActive)
             const CameraActiveBadge()
-          else if (m.mode == MonitoringMode.ai)
+          // Analyzer tiruan hanya ada di test / VG_SIMULATION (debug), tidak di release.
+          else if (m.mode == MonitoringMode.ai && ctrl.canSimulateFatigue)
             const Center(child: SimulationModeBadge()),
           const HelpButton(topic: HelpTopic.dashboard),
           // Logout ada di halaman Pengaturan.
@@ -66,6 +69,10 @@ class DashboardPage extends ConsumerWidget {
                 const SizedBox(height: 4),
                 Text(_modeLabel(m), style: theme.textTheme.bodyMedium),
                 const SizedBox(height: 16),
+                if (m.mode == MonitoringMode.ai && m.cameraActive && !m.paused) ...[
+                  const _CameraPreviewCard(),
+                  const SizedBox(height: 12),
+                ],
                 if (m.mode == MonitoringMode.ai && m.facePaused) ...[
                   const _FaceLostBanner(),
                   const SizedBox(height: 12),
@@ -108,8 +115,10 @@ class DashboardPage extends ConsumerWidget {
                 if (m.mode == MonitoringMode.ai) ...[
                   const SizedBox(height: 12),
                   Text(
-                    'Mesin deteksi: ${m.analyzerName} • '
-                    'Sumber frame: ${m.usingRealCamera ? 'kamera asli' : 'simulasi'}',
+                    'Mesin deteksi: ${m.analyzerName}'
+                    '${m.usingRealCamera ? '' : ' • frame tiruan (test/debug)'}'
+                    '${m.analysisFps > 0 ? ' • ${m.analysisFps.toStringAsFixed(1)} fps, '
+                        '${m.analysisLatencyMs.round()} ms/frame' : ''}',
                     style: theme.textTheme.bodySmall,
                     textAlign: TextAlign.center,
                   ),
@@ -529,7 +538,37 @@ class _FocusCard extends ConsumerWidget {
   }
 }
 
-/// Opsi demo/debug, hanya tampil dengan DummyFaceAnalyzer.
+/// Pratinjau kamera kecil di Dashboard (Windows: frame yang baru dianalisis).
+class _CameraPreviewCard extends ConsumerWidget {
+  const _CameraPreviewCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final camera = ref.watch(cameraSourceProvider);
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320),
+        child: AspectRatio(
+          aspectRatio: 4 / 3,
+          child: ClipRRect(
+            key: const Key('dashboard-camera-preview'),
+            borderRadius: BorderRadius.circular(12),
+            child: CameraPreviewView(
+              camera: camera,
+              placeholder: ColoredBox(
+                color: scheme.surfaceContainerHighest,
+                child: const Center(child: Icon(Icons.videocam_outlined, size: 40)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Opsi demo/debug, hanya tampil dengan DummyFaceAnalyzer (test / VG_SIMULATION).
 class _DemoCard extends StatelessWidget {
   const _DemoCard({required this.state, required this.ctrl});
   final MonitoringState state;

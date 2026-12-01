@@ -53,11 +53,10 @@ kredit dapat dibeli lewat Midtrans (QRIS, e-wallet, virtual account). Mode Timer
 Versi ini masih **mode demo**: pembayaran memakai Midtrans Sandbox dan tidak ada uang sungguhan.
 
 **Catatan platform**
-<!-- Pertahankan selama Windows masih memakai DummyFaceAnalyzer (HANDOFF §6). -->
-- Android: deteksi wajah di perangkat dengan MediaPipe Face Landmarker.
-- Windows: pratinjau kamera asli, tetapi deteksi wajah masih **mode simulasi** (metrik disimulasikan)
-  sampai dukungan image stream kamera Windows tersedia. Pengingat 20-20-20, Mode Timer, statistik,
-  tray, dan autostart berfungsi penuh.
+- Android & Windows: deteksi wajah di perangkat dengan MediaPipe Face Landmarker; di Windows webcam
+  dibaca lewat Media Foundation. Pratinjau kamera menampilkan frame yang sedang dianalisis.
+- Butuh kamera (webcam bawaan atau USB). Tanpa kamera, Mode Timer 20-20-20, statistik, tray, dan
+  autostart tetap berfungsi.
 
 **Penting**
 VisionGuard bukan alat medis dan tidak memberikan diagnosis. Bila keluhan mata berlanjut, periksakan

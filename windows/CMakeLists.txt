@@ -54,6 +54,11 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# VisionGuard hanya memakai API Interpreter flutter_litert, bukan CompiledModel:
+# runtime libLiteRt + akselerator WebGPU + DXC (±50 MB, diunduh dari GitHub saat
+# build) tidak dibundel (§16 #40).
+set(FLUTTER_LITERT_BUNDLE_DESKTOP_RUNTIME OFF)
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
@@ -93,6 +98,11 @@ set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
    COMPONENT Runtime)
+
+# VisionGuard: runtime LiteRT/TFLite (libtensorflowlite_c-win.dll + custom ops +
+# vcruntime140_threads.dll) dibundel plugin flutter_litert lewat
+# PLUGIN_BUNDLED_LIBRARIES di atas, langsung di samping exe (§16 #40).
+# dartcv.dll (opencv_dart, pengambil frame webcam) ikut lewat native assets.
 
 # Fully re-copy the assets directory on each build to avoid having stale files
 # from a previous install.

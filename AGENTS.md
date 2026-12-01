@@ -20,14 +20,14 @@ VisionGuard adalah aplikasi Flutter (Windows, macOS, Android, iOS) untuk deteksi
 - **Flutter** (Dart SDK `^3.5.0`)
 - **State management:** `flutter_riverpod` 2.x
 - **Navigasi:** `go_router` 14
-- **Kamera:** `camera` / `camera_windows`
+- **Kamera:** `camera` (Android/iOS, image stream) / `camera_windows` (Windows: hanya daftar kamera, tanpa image stream) + `opencv_dart` 2.3.x (Windows: `VideoCapture` Media Foundation di isolate → BGRA; modul native dibatasi `core+imgproc+videoio` lewat `hooks.user_defines.dartcv4` di `pubspec.yaml`, DOCS_SPEC §16 #39).
 - **Backend (`backend/`):** Laravel 13 (PHP ≥ 8.3, Laravel Herd) + Sanctum + MySQL 8 (`DB_DATABASE=visionguard`) + **Filament 5** (panel admin `/admin`, role admin) + Midtrans Snap lewat HTTP client (`PAYMENT_MODE=midtrans|simulation`; server key kosong → simulation). Kontrak JSON di `API_CONTRACT.md` (root); aturan bisnis server di `backend/config/visionguard.php`. `backend/.env` (kredensial DB, `GEMINI_API_KEY`) tidak boleh di-commit; contoh di `backend/.env.example`. Panduan: `backend/README.md`.
 - **Jaringan:** `dio` (REST JSON ke Laravel) + `flutter_secure_storage` (token Sanctum) + `url_launcher` (halaman bayar Midtrans di browser). Terhubung ke `backend/` secara bawaan (Tahap C).
 - **Saran AI (fitur resmi, DOCS_SPEC §8.9, SAI-01..03, UC-25):** bawaan lewat backend `POST /ai/advice`. `google_generative_ai` hanya untuk build debug dengan `USE_REMOTE_API=false` + `--dart-define=GEMINI_API_KEY=...`. `.env` **bukan** lagi asset Flutter dan `flutter_dotenv` sudah dilepas; jangan dikembalikan.
 - **Database lokal:** SQLite via `drift` + `drift_flutter` (file di folder `getApplicationSupportDirectory` dari `path_provider`), skema persis DOCS_SPEC §12.3. Kode `app_database.g.dart` dihasilkan `drift_dev` + `build_runner`.
 - **Notifikasi pengingat:** `flutter_local_notifications` 22.x (Windows & Android, aksi Tunda). Gagal/tidak didukung/izin ditolak → pop-up dalam aplikasi. Android memakai *core library desugaring* & izin `POST_NOTIFICATIONS`.
 - **Grafik:** `fl_chart` 1.x (tren 7/30 hari di halaman Statistik).
-- **Deteksi wajah (Tahap D):** `tflite_flutter` 0.12.x (LiteRT) + model MediaPipe Face Landmarker di `assets/models/` (`face_detector.tflite`, `face_landmarks_detector.tflite`; sumber & lisensi di README). Android/iOS → `MediaPipeFaceAnalyzer`; Windows/macOS → `DummyFaceAnalyzer` ("Mode simulasi", `camera_windows` tanpa image stream). Pemilihan di `selectFaceAnalyzer()` (`main.dart` meng-override `faceAnalyzerProvider`).
+- **Deteksi wajah (Tahap D):** `flutter_litert` 4.2.x (LiteRT, penerus `tflite_flutter`; DOCS_SPEC §16 #40) + model MediaPipe Face Landmarker di `assets/models/` (`face_detector.tflite`, `face_landmarks_detector.tflite`; sumber & lisensi di README). Android/iOS → `MediaPipeFaceAnalyzer`; Windows → `IsolateFaceAnalyzer` (seluruh pipeline di isolate) dengan runtime `libtensorflowlite_c-win.dll` yang dibundel `flutter_litert` di samping exe (`FLUTTER_LITERT_BUNDLE_DESKTOP_RUNTIME OFF` di `windows/CMakeLists.txt`: hanya `Interpreter`, tanpa runtime CompiledModel/WebGPU). Gagal dimuat / platform lain → `UnavailableFaceAnalyzer` (pesan error, kredit tidak dipotong). **Tidak ada fallback simulasi di release:** `DummyFaceAnalyzer` + frame tiruan hanya di `flutter test` dan `--dart-define=VG_SIMULATION=true` non-release (`cv_engine/simulation_mode.dart`). Pemilihan di `selectFaceAnalyzer()` (`main.dart` meng-override `faceAnalyzerProvider`). Diagnosis: `visionguard.exe --diagnose-camera[=berkas]`.
 - **Latar belakang (Tahap E):** `tray_manager` 0.8.x + `window_manager` 0.6.x (API native `nativeapi`; API lama `legacy.dart` deprecated, jangan dipakai) untuk tray Windows; `flutter_foreground_task` 11.x untuk foreground service Android (tipe `camera`). Autostart Windows lewat `reg.exe` (`HKCU\...\Run`), bukan `launch_at_startup` (bentrok `win32` 6). Status layar Android lewat EventChannel `visionguard/screen_state` di `MainActivity.kt`.
 - **Firebase tidak dipakai** (DOCS_SPEC §16 #13). Jangan menambahkannya kembali tanpa izin.
 
@@ -78,14 +78,20 @@ lib/
 │   │                     # (rentang tren 7/30, minimal 2 hari, data contoh 14 hari)
 │   ├── database/         # app_database.dart (6 tabel §12.3) + app_database.g.dart (generated),
 │   │                     # database_providers.dart (appDatabaseProvider, dayKey)
-│   └── network/          # api_client.dart (Dio + interceptor token), api_exception.dart,
-│                         # token_storage.dart (flutter_secure_storage)
-├── cv_engine/            # logika CV murni: face_analyzer (interface), dummy_face_analyzer (mode
-│                         # simulasi), mediapipe_face_analyzer (TFLite, IsolateInterpreter),
-│                         # face_mesh_geometry (anchor BlazeFace, ROI, sampling YUV/BGRA, yaw),
-│                         # camera_source (rotasi sensor per frame), blink_analyzer, distance_estimator (median 1 dtk),
-│                         # fatigue_scorer (int), session_evaluator (evaluasi 10 dtk, jeda
-│                         # wajah hilang PMT-05), cv_providers (selectFaceAnalyzer + fallback)
+│   ├── network/          # api_client.dart (Dio + interceptor token), api_exception.dart,
+│   │                     # token_storage.dart (flutter_secure_storage)
+│   └── perf/             # process_cpu.dart (waktu CPU proses Windows, untuk --diagnose-camera)
+├── cv_engine/            # logika CV murni: face_analyzer (interface), dummy_face_analyzer (tiruan:
+│                         # test & VG_SIMULATION), mediapipe_face_analyzer (TFLite, IsolateInterpreter
+│                         # atau inline dari byte model), isolate_face_analyzer (Windows: pipeline di
+│                         # isolate + UnavailableFaceAnalyzer + cek DLL), face_mesh_geometry (anchor
+│                         # BlazeFace, ROI, sampling YUV/BGRA, yaw), camera_source (plugin camera /
+│                         # FrameGrabber Windows, previewFrame = frame dianalisis, cameraFailureMessage,
+│                         # rotasi sensor), windows_frame_grabber (OpenCV VideoCapture di isolate,
+│                         # encode/decode BGRA), frame_throttle, simulation_mode, analysis_stats (fps,
+│                         # latensi), camera_diagnostics (--diagnose-camera), blink_analyzer,
+│                         # distance_estimator (median 1 dtk), fatigue_scorer (int), session_evaluator
+│                         # (evaluasi 10 dtk, jeda wajah hilang PMT-05), cv_providers (selectFaceAnalyzer)
 ├── features/             # feature-first: data / application / presentation
 │   ├── ai_assistant/     # Saran AI (§8.9): data/ai_advice_repository.dart (kontrak + saran statis),
 │   │                     # data/gemini_service.dart (DirectGeminiAdviceRepository, dev),
@@ -145,15 +151,16 @@ lib/
 │                         # application/stats_controller.dart (agregasi → sinkron → tren);
 │                         # presentation/statistics_page (S-08: tab Hari Ini & Tren, fl_chart)
 └── shared/
-    └── widgets/          # camera_active_badge.dart, help_button.dart
+    └── widgets/          # camera_active_badge.dart, help_button.dart, camera_preview_view.dart
+                          # (pratinjau = frame yang dianalisis di Windows)
                           # (ikon bantuan di AppBar setiap layar)
 ```
 
-Test ada di `test/` (`cv_engine_test.dart`, `mediapipe_face_analyzer_test.dart`, `background_test.dart`, `eye_check_test.dart`, `help_test.dart`, `network_test.dart`, `api_integration_test.dart`, `auth_controller_test.dart`, `ai_advice_test.dart`, `ai_advice_card_test.dart`, `database_test.dart`, `local_storage_flow_test.dart`, `settings_test.dart`, `reminders_test.dart`, `stats_test.dart`, `credits_test.dart`, `widget_test.dart`). Test kredit meng-override `creditRepositoryProvider` (`FakeCreditRepository` dengan jam tiruan); test statistik meng-override `statsRepositoryProvider` dan `statsClockProvider`. Test pengingat memakai `FakeNotifier` (override `systemNotifierProvider`) dan jam tiruan (override `reminderClockProvider`). Test database memakai SQLite in-memory (`AppDatabase(NativeDatabase.memory())`, override `appDatabaseProvider`). Test repository API memakai Dio dengan adapter tiruan (`RouteAdapter` di `api_integration_test.dart`), tanpa server sungguhan. Test yang memakai `AuthController`/`SessionStore` wajib meng-override `appDatabaseProvider` (database di disk tidak bisa dibuka saat test).
+Test ada di `test/` (`cv_engine_test.dart`, `mediapipe_face_analyzer_test.dart`, `windows_camera_test.dart`, `background_test.dart`, `eye_check_test.dart`, `help_test.dart`, `network_test.dart`, `api_integration_test.dart`, `auth_controller_test.dart`, `ai_advice_test.dart`, `ai_advice_card_test.dart`, `database_test.dart`, `local_storage_flow_test.dart`, `settings_test.dart`, `reminders_test.dart`, `stats_test.dart`, `credits_test.dart`, `widget_test.dart`). Test kredit meng-override `creditRepositoryProvider` (`FakeCreditRepository` dengan jam tiruan); test statistik meng-override `statsRepositoryProvider` dan `statsClockProvider`. Test pengingat memakai `FakeNotifier` (override `systemNotifierProvider`) dan jam tiruan (override `reminderClockProvider`). Test database memakai SQLite in-memory (`AppDatabase(NativeDatabase.memory())`, override `appDatabaseProvider`). Test repository API memakai Dio dengan adapter tiruan (`RouteAdapter` di `api_integration_test.dart`), tanpa server sungguhan. Test yang memakai `AuthController`/`SessionStore` wajib meng-override `appDatabaseProvider` (database di disk tidak bisa dibuka saat test).
 
 **Alur pengingat:** `MonitoringController.tickScreenTimer` (detak 1 detik) memanggil `RuleEngine` dengan metrik terakhir — Mode AI setiap detak kecuali wajah hilang > 10 dtk (KNR-03, DOCS_SPEC §16 #35; skor tetap dihitung tiap 10 dtk oleh `SessionEvaluator`), Mode Timer saat 20-20-20 jatuh tempo. Durasi kondisi jarak/BR dilacak per frame (`RuleEngine.observe`) → `ReminderController.show` (hanya satu sekaligus; ditolak saat Tunda/Mode Fokus, dan cooldown baru dimulai bila benar-benar tampil). Pop-up dipasang di `MaterialApp.builder` (`ReminderOverlay`). Opsi demo (simulasi mata lelah, simulasi terlalu dekat, percepat 20-20-20 ke 1 menit) hanya tampil dengan `DummyFaceAnalyzer`.
 
-**Alur latar belakang:** `main.dart` membaca `backgroundCoordinatorProvider` dan (Windows) `DesktopTray.init`. `MonitoringController` punya `pause()`/`resume()` (sesi ditutup & dibuka lagi, tanpa aktivasi ulang), `stopForScreenOff()`, dan PMT-08: `CameraSource.failure` `unavailable`/`permissionDenied` → `useTimerMode` + `waitingForCamera` + `retryCameraNow` tiap `CvConstants.cameraRetryInterval` (hari sama → `_startAiPipeline` tanpa `activateToday`). Test meng-override `cameraSourceProvider` (`FakeCameraSource`), `foregroundServiceProvider`, `screenEventsProvider`, `autostartServiceProvider`. Di bawah `flutter test` service Android, status layar, dan autostart otomatis no-op.
+**Alur latar belakang:** `main.dart` membaca `backgroundCoordinatorProvider` dan (Windows) `DesktopTray.init`. `MonitoringController` punya `pause()`/`resume()` (sesi ditutup & dibuka lagi, tanpa aktivasi ulang), `stopForScreenOff()`, dan PMT-08: `CameraSource.failure` ≠ `none` (tanpa frame tiruan) atau event `CameraSource.lost` (kamera direbut di tengah sesi), pesan dari `cameraFailureMessage` → `useTimerMode` + `waitingForCamera` + `retryCameraNow` tiap `CvConstants.cameraRetryInterval` (hari sama → `_startAiPipeline` tanpa `activateToday`). Test meng-override `cameraSourceProvider` (`FakeCameraSource`), `foregroundServiceProvider`, `screenEventsProvider`, `autostartServiceProvider`. Di bawah `flutter test` service Android, status layar, dan autostart otomatis no-op.
 
 **Alur kredit:** `MonitoringController.startAi` → `CreditController.activateToday` → `CreditRepository.activateToday` (§8.2: hari sudah aktif → tidak memotong; kuota gratis bulan berjalan; kredit −1 di ledger; habis → `ActivationInsufficient`, Dashboard menawarkan beli kredit atau Mode Timer; error/offline → Mode Timer). Jangan menaruh logika kuota/saldo di controller UI; saldo selalu dari ledger server (§15.5).
 

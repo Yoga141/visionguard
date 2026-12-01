@@ -10,8 +10,9 @@ Legenda: ✅ selesai (kode + test otomatis) · 🟡 sebagian (kode ada, uji manu
 fitur belum) · ⏳ belum. Backend Laravel di `backend/` (lihat `backend/README.md`, `API_CONTRACT.md`);
 aplikasi memakainya secara bawaan. Detail tahap: `ROADMAP.md`. Serah terima: `HANDOFF.md`.
 
-Verifikasi terakhir (29 Nov 2026): `flutter analyze` 0 issue · `flutter test` 223 lulus · `php artisan test` 97 lulus ·
-Pint bersih · `flutter build apk --release` berhasil (kunci debug; signing rilis lewat `android/key.properties`). Coverage: `lib/cv_engine/` 77,5 %,
+Verifikasi terakhir (30 Nov 2026): `flutter analyze` 0 issue · `flutter test` 251 lulus · `php artisan test` 97 lulus
+(29 Nov) · Pint bersih · `flutter build windows --release` berhasil (`flutter_litert`, `--diagnose-camera` lulus, lihat
+"Performa") · `flutter build apk --release` berhasil sebelum `opencv_dart`/`flutter_litert` ditambahkan; build ulang belum selesai (kunci debug; signing rilis lewat `android/key.properties`). Coverage: `lib/cv_engine/` 77,5 %,
 `lib/features/credits/` 88,7 % (PML-01); coverage backend tidak terukur (PHP tanpa Xdebug/PCOV).
 
 ### Kebutuhan fungsional (DOCS_SPEC §5)
@@ -27,7 +28,7 @@ Pint bersih · `flutter build apk --release` berhasil (kunci debug; signing rili
 | KLB-03 | 🟡 | `calibration_controller`, `distance_estimator` | Focal pada 50/30 cm + lewati (FOV 60°); akurasi dengan wajah asli belum diuji |
 | KLB-04 | ✅ | `calibration_repository` (`camera_id`) | Kamera diganti → minta kalibrasi ulang |
 | PMT-01 | ✅ | `credit_controller`, `api_credit_repository`; `backend` `MonitoringDayService` | §8.2 di server (lock baris); 402 → beli / Mode Timer |
-| PMT-02 | 🟡 | `cv_engine/mediapipe_face_analyzer.dart`, `blink_analyzer.dart` | MediaPipe di Android/iOS, Windows mode simulasi; belum diuji di HP asli |
+| PMT-02 | 🟡 | `cv_engine/mediapipe_face_analyzer.dart`, `isolate_face_analyzer.dart`, `windows_frame_grabber.dart`, `blink_analyzer.dart` | MediaPipe di Android/iOS & Windows (frame OpenCV/Media Foundation); exe Release Windows: 478 landmark, analisis 14,9 fps (30 Nov 2026); belum diuji di HP asli |
 | PMT-03 | 🟡 | `distance_estimator.dart` (median iris 1 dtk) | Uji penggaris 30/50/80 cm belum |
 | PMT-04 | 🟡 | `session_evaluator.dart`, `fatigue_scorer.dart` | Logika ✅ (skor tiap 10 dtk, int; pengingat dievaluasi tiap 1 dtk); menunggu uji wajah asli |
 | PMT-05 | ✅ | `session_evaluator.dart` | Wajah hilang > 10 dtk → dijeda |
@@ -85,7 +86,9 @@ Statistik; lewat backend `POST /ai/advice` (key Gemini hanya di server), hanya a
 yang dikirim, saran statis bila gagal/429/offline. `.env` tidak lagi menjadi asset aplikasi.
 
 Opsi debug (hanya `kDebugMode` / analyzer simulasi): "Isi data contoh 14 hari" di Statistik,
-"Tambah 1 kredit" di Kredit, simulasi mata lelah/terlalu dekat, percepat 20-20-20.
+"Tambah 1 kredit" di Kredit, simulasi mata lelah/terlalu dekat, percepat 20-20-20. Analyzer simulasi
+hanya ada di `flutter test` dan `flutter run --dart-define=VG_SIMULATION=true` (debug/profile; build
+release mengabaikannya), jadi build release tidak pernah menampilkan label/opsi simulasi.
 
 ## Menjalankan
 
@@ -126,8 +129,8 @@ Store (`dart run msix:create --store`, `msix_config` di `pubspec.yaml`; identita
 sendiri). Teks & ikon toko di `store/`. Kebijakan privasi: `PRIVACY.md`, versi publik di backend
 `GET /privacy`. Logo: `assets/branding/visionguard_logo.svg` (PNG dibuat `python tool/make_logo.py`).
 
-Belum siap: ikon aplikasi (`app_icon.ico`, tray, launcher Android) masih bawaan Flutter; deteksi wajah
-Windows masih mode simulasi; backend produksi HTTPS belum dideploy.
+Belum siap: ikon aplikasi (`app_icon.ico`, tray, launcher Android) masih bawaan Flutter;
+backend produksi HTTPS belum dideploy.
 
 ## Struktur Folder
 
@@ -137,15 +140,21 @@ lib/
 ├── app/                              # app shell, router (go_router), tema
 ├── core/constants/cv_constants.dart  # semua parameter SDD 2.5
 ├── cv_engine/                        # CV Engine (tanpa UI)
-│   ├── camera_source.dart            # CameraSource
+│   ├── camera_source.dart            # CameraSource (plugin camera / FrameGrabber Windows), pesan error kamera
+│   ├── windows_frame_grabber.dart    # OpenCV VideoCapture (MSMF) di isolate → BGRA
+│   ├── frame_throttle.dart           # pembatas fps tanpa terjebak kelipatan interval kamera
+│   ├── simulation_mode.dart          # VG_SIMULATION (debug saja) / flutter test
 │   ├── face_analyzer.dart            # antarmuka FaceAnalyzer + Point2
-│   ├── mediapipe_face_analyzer.dart  # MediaPipe Face Landmarker via tflite_flutter (Android/iOS)
+│   ├── mediapipe_face_analyzer.dart  # MediaPipe Face Landmarker via flutter_litert
+│   ├── isolate_face_analyzer.dart    # Windows: seluruh pipeline MediaPipe di isolate; UnavailableFaceAnalyzer
+│   ├── analysis_stats.dart           # fps & latensi analisis
+│   ├── camera_diagnostics.dart       # --diagnose-camera (laporan angka saja)
 │   ├── face_mesh_geometry.dart       # BlazeFace anchor, ROI, sampling YUV/BGRA, landmark → piksel, yaw
-│   ├── dummy_face_analyzer.dart      # mode simulasi (fallback + test, opsi demo)
+│   ├── dummy_face_analyzer.dart      # analyzer tiruan (test & VG_SIMULATION, opsi demo)
 │   ├── blink_analyzer.dart           # EAR, blink rate, PERCLOS
 │   ├── distance_estimator.dart       # d = f·D_iris / w_iris
 │   ├── fatigue_scorer.dart           # skor 0-100 & level
-│   └── cv_providers.dart             # provider + selectFaceAnalyzer (MediaPipe / fallback simulasi)
+│   └── cv_providers.dart             # provider + selectFaceAnalyzer (MediaPipe / tidak tersedia)
 ├── features/
 │   ├── auth/         (data, application, presentation) — login, auto-login, lupa sandi, hapus akun
 │   ├── background/   (data, application, presentation) — tray Windows, foreground service Android,
@@ -164,7 +173,8 @@ lib/
 └── shared/widgets/                   # widget bersama (badge kamera aktif, tombol bantuan)
 test/
 ├── cv_engine_test.dart               # uji rumus EAR, jarak, skor
-├── mediapipe_face_analyzer_test.dart # konversi landmark sintetis, anchor, sampling, yaw, fallback
+├── mediapipe_face_analyzer_test.dart # konversi landmark sintetis, anchor, sampling, yaw, pemilihan analyzer
+├── windows_camera_test.dart          # konversi Mat OpenCV → BGRA, throttle, CameraSource Windows, protokol isolate
 ├── background_test.dart              # menu tray, jeda/lanjut, kamera bentrok + coba ulang, service, autostart
 ├── eye_check_test.dart               # hitungan Sesi Cek Mata, batal < 2 mnt, simpan sesi 'check'
 ├── help_test.dart                    # isi FAQ, halaman & tombol bantuan
@@ -181,12 +191,29 @@ test/
 |---|---|---|
 | Android | `MediaPipeFaceAnalyzer` | Image stream YUV420 (`camera_android_camerax`), target 10 fps |
 | iOS | `MediaPipeFaceAnalyzer` (belum diuji) | Image stream BGRA8888 |
-| Windows | `DummyFaceAnalyzer` — "Mode simulasi" | `camera_windows` 0.3.x belum menyediakan image stream (sempat ada di 0.2.5, dicabut di 0.2.6). Pratinjau kamera tetap asli, frame analisis tiruan. `tflite_flutter` di Windows juga butuh `libtensorflowlite_c-win.dll` manual |
-| macOS / lainnya | `DummyFaceAnalyzer` | Belum didukung |
+| Windows | `IsolateFaceAnalyzer` (MediaPipe, seluruh pipeline di isolate) | `camera_windows` 0.3.1 (terbaru) belum menyediakan image stream, jadi frame diambil `opencv_dart` `VideoCapture` (Media Foundation) 640×480 di isolate dan diteruskan sebagai BGRA. Pratinjau Dashboard/Kalibrasi menggambar frame yang baru dianalisis. Runtime `libtensorflowlite_c-win.dll` dibundel `flutter_litert` di samping exe (RELEASE.md §2.0) |
+| macOS / lainnya | `UnavailableFaceAnalyzer` | Belum didukung: pesan error, Mode Timer tetap ada |
 
-Pemilihan otomatis di `selectFaceAnalyzer()` (dipanggil `main.dart`): bila platform tidak
-didukung atau model gagal dimuat (batas 15 dtk), aplikasi memakai mode simulasi dan Dashboard
-menampilkan alasannya ("Mesin deteksi: Mode simulasi — …"). Opsi demo hanya ada di mode simulasi.
+Pemilihan di `selectFaceAnalyzer()` (dipanggil `main.dart`, DOCS_SPEC §16 #39): bila model/runtime
+gagal dimuat (batas 15 dtk) atau platform tidak didukung, analyzer **tidak tersedia** — Dashboard,
+Kalibrasi, dan Sesi Cek Mata menampilkan alasannya; kuota/kredit tidak dipotong. Kamera tidak ada /
+izin ditolak / dipakai aplikasi lain → pesan jelas (mis. "Akses kamera ditolak. Aktifkan di Pengaturan
+Windows → Privasi & keamanan → Kamera.") + Mode Timer, dicoba lagi tiap 60 dtk. Tidak ada fallback
+ke simulasi di build release.
+
+Kalibrasi di Windows memakai kamera asli dengan jarak acuan 50 cm (`refDistanceDesktopMm`); "Lewati"
+memakai perkiraan FOV 60° dari lebar frame asli (640 px → f ≈ 554 px).
+
+### Performa (Windows, build release)
+
+Ukur ulang di PC mana pun: `build\windows\x64\runner\Release\visionguard.exe --diagnose-camera=diag.txt`
+(3 dtk pemanasan + 20 dtk ukur; laporan hanya angka). Target: analisis ≥ 15 fps, latensi pengingat ≤ 2 dtk
+(= latensi frame p95 + detak RuleEngine 1 dtk, KNR-03).
+
+| Tanggal | Mesin | Hasil |
+|---|---|---|
+| 29 Nov 2026 | Laptop pengembang, webcam terintegrasi USB, Windows 11 | Kamera terbuka (MSMF, 640×480). **Pengambilan 15,0 fps** (300 frame/20 dtk, dibatasi `FrameThrottle`; kamera mentah 25 fps MSMF / 28 fps DSHOW di uji `dartcv4`). CPU proses **0,9 %** (pengambilan + konversi BGRA saja). **Analisis & landmark belum terukur**: `libtensorflowlite_c-win.dll` belum ada, aplikasi menampilkan "Runtime TFLite … tidak ada" (bukan simulasi). |
+| 30 Nov 2026 | Sama (exe Release, `flutter_litert` 4.2.0, TFLite C 2.21.0) | MediaPipe Face Landmarker di isolate. Pengambilan 15,0 fps (300 frame); **analisis 14,9 fps** (297/300 frame, praktis setara batas `FrameThrottle` 15 fps); wajah di 297/297 frame, **478 landmark**, EAR rata-rata 0,195. Latensi rata-rata **28,8 ms**, p95 **33,0 ms**; pengingat terburuk **1.033 ms** (≤ 2.000 ✓). CPU proses **6,3 %**. `kamera_terbuka=true landmark_terdeteksi=true`. |
 
 **Model** (`assets/models/`), diekstrak tanpa diubah dari bundel resmi
 [`face_landmarker.task`](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task)
@@ -199,7 +226,9 @@ menampilkan alasannya ("Mesin deteksi: Mode simulasi — …"). Opsi demo hanya 
 
 Sumber: Google MediaPipe — <https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker>.
 Lisensi: **Apache License 2.0** (model card MediaPipe Face Mesh V2 & BlazeFace). `face_blendshapes.tflite`
-dari bundel yang sama tidak dipakai. Runtime: `tflite_flutter` 0.12.1 (LiteRT 1.4.0, Apache 2.0).
+dari bundel yang sama tidak dipakai. Runtime: `flutter_litert` 4.2.0 (google-ai-edge, Apache 2.0; DOCS_SPEC §16 #40);
+Windows: `libtensorflowlite_c-win.dll` (TFLite C 2.21.0, Apache 2.0) dibundel plugin itu. Frame Windows: `opencv_dart` 2.3.3
+(Apache 2.0; OpenCV 4.13, Apache 2.0), modul `core+imgproc+videoio` saja (`hooks.user_defines.dartcv4`).
 
 ## Latar Belakang, Sesi Cek Mata & Bantuan (Tahap E)
 
@@ -209,8 +238,8 @@ dari bundel yang sama tidak dipakai. Runtime: `tflite_flutter` 0.12.1 (LiteRT 1.
 | **Android** | Selama Mode AI berjalan: **foreground service** (`flutter_foreground_task`, tipe `camera`) + notifikasi permanen berisi status. **Layar mati → pemantauan berhenti** (BroadcastReceiver di `MainActivity.kt`, KDL-02). Plugin `camera` (CameraX) menutup kamera saat aplikasi tidak terlihat; pemantauan otomatis dijeda ("wajah tidak terdeteksi", PMT-05) dan kamera menyala lagi saat aplikasi dibuka. **Sesi Cek Mata** 2 menit dari Dashboard. |
 | macOS / iOS | Belum: tray macOS & autostart macOS tidak diaktifkan; iOS tidak mendukung foreground service kamera. |
 
-Semua platform: **Jeda/Lanjut** di Dashboard; kamera dipakai aplikasi lain → Mode Timer + coba
-lagi tiap 60 detik; ikon **Bantuan** (?) di setiap layar membuka **Bantuan & FAQ** pada topik
+Semua platform: **Jeda/Lanjut** di Dashboard; kamera tidak ada / dipakai aplikasi lain / putus di
+tengah sesi → pesan jelas + Mode Timer + coba lagi tiap 60 detik; ikon **Bantuan** (?) di setiap layar membuka **Bantuan & FAQ** pada topik
 layar tersebut (bisa dibuka tanpa login).
 
 Paket baru: `tray_manager` ^0.8.3, `window_manager` ^0.6.0 (versi lebih baru butuh Flutter ≥ 3.50),

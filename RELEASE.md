@@ -37,11 +37,16 @@ Panduan build & unggah ke **itch.io**, **Uptodown**, dan **Microsoft Store**. Ur
    `flutter_launcher_icons` (paket baru — minta persetujuan) atau ekspor manual. Logo MSIX sudah
    memakai `assets/branding/visionguard_logo.png`.
 6. **Verifikasi kode:** `flutter analyze`, `flutter test`, `cd backend && php artisan test && ./vendor/bin/pint --test`.
+7. **Runtime TFLite Windows** (`libtensorflowlite_c-win.dll`) ikut di folder Release setelah build —
+   dibundel `flutter_litert` otomatis, lihat §2.0.
 
-Batasan yang harus jujur disebut di halaman toko (sudah ada di `store/description_*.md`):
-- **Windows: deteksi wajah masih mode simulasi** (`DummyFaceAnalyzer`, HANDOFF §6). Hari Pemantauan AI di
-  Windows memakai metrik simulasi. Selama ini berlaku, jangan memasarkan deteksi kamera nyata untuk
-  Windows. Pertimbangkan apakah pembelian kredit di Windows layak dibuka sebelum deteksi asli tersedia.
+Build release tidak pernah memakai mode simulasi: analyzer tiruan hanya ada di `flutter test` dan build
+debug/profile dengan `--dart-define=VG_SIMULATION=true` (diabaikan di release). Bila kamera tidak ada,
+izin ditolak, atau model gagal dimuat, aplikasi menampilkan pesan error dan menawarkan Mode Timer.
+
+Uji sebelum unggah:
+- Windows: `visionguard.exe --diagnose-camera=diag.txt` di PC dengan webcam → `HASIL kamera_terbuka=true
+  landmark_terdeteksi=true`, `fps_analisis` ≥ 15 (README "Performa").
 - Android: MediaPipe belum diuji di HP fisik (HANDOFF §7 P1) — uji dulu sebelum unggah.
 
 ---
@@ -86,6 +91,27 @@ Ganti nama untuk unggah, mis. `VisionGuard-1.0.0-android.apk`.
 
 ## 2. Windows — ZIP & installer `.exe` (itch.io, Uptodown)
 
+### 2.0 Runtime deteksi wajah
+
+`flutter_litert` (DOCS_SPEC §16 #40) membundel runtime TFLite Windows sendiri: `flutter build windows
+--release` menyalin `libtensorflowlite_c-win.dll` (TFLite C 2.21.0), pustaka custom ops, dan
+`vcruntime140_threads.dll` langsung di samping `visionguard.exe`. Tidak perlu membangun DLL sendiri.
+`windows/CMakeLists.txt` mematikan `FLUTTER_LITERT_BUNDLE_DESKTOP_RUNTIME` (VisionGuard hanya memakai
+`Interpreter`), jadi build tidak mengunduh akselerator WebGPU/DXC dari GitHub.
+
+DLL yang **wajib** ada di folder Release (dan karenanya di ZIP, installer Inno, dan MSIX):
+
+| Berkas | Asal | Fungsi |
+|---|---|---|
+| `visionguard.exe`, `flutter_windows.dll`, `data\` | Flutter | aplikasi, engine, aset (termasuk `assets\models\*.tflite`) |
+| `libtensorflowlite_c-win.dll`, `tflite_custom_ops.dll`, `vcruntime140_threads.dll` | `flutter_litert` (bundled libraries) | runtime LiteRT/TFLite untuk MediaPipe |
+| `dartcv.dll` (±11 MB) | `opencv_dart` (native assets) | pengambil frame webcam (Media Foundation) |
+| `camera_windows_plugin.dll`, `sqlite3.dll`, `cnativeapi.dll`, `flutter_local_notifications_windows.dll`, `flutter_secure_storage_windows_plugin.dll`, `url_launcher_windows_plugin.dll` | plugin | daftar kamera, database, tray, notifikasi, token, browser |
+| `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` | System32 (§2.2) / otomatis di MSIX | runtime Visual C++ |
+
+Cek cepat setelah build: `Test-Path build\windows\x64\runner\Release\libtensorflowlite_c-win.dll`
+dan `Test-Path build\windows\x64\runner\Release\dartcv.dll`.
+
 ### 2.1 Build
 
 ```powershell
@@ -103,7 +129,8 @@ $rel = "build\windows\x64\runner\Release"
 Copy-Item C:\Windows\System32\msvcp140.dll, C:\Windows\System32\vcruntime140.dll, C:\Windows\System32\vcruntime140_1.dll $rel
 Compress-Archive -Path "$rel\*" -DestinationPath build\VisionGuard-1.0.0-windows-x64.zip -Force
 ```
-Versi ZIP memakai autostart registri `HKCU\...\Run` (bukan paket MSIX). Data lokal di
+ZIP harus berisi `libtensorflowlite_c-win.dll` & `dartcv.dll` di samping exe (Compress-Archive `"$rel\*"` sudah ikut menyertakannya). Versi ZIP
+memakai autostart registri `HKCU\...\Run` (bukan paket MSIX). Data lokal di
 `%APPDATA%\id.ac.itk\VisionGuard`.
 
 ### 2.3 Installer `.exe` (Inno Setup 6)
@@ -115,7 +142,9 @@ Pasang [Inno Setup 6](https://jrsoftware.org/isinfo.php), lalu dari root repo:
 # hasil: build\installer\VisionGuard-Setup-1.0.0-x64.exe
 ```
 Script `windows/installer/visionguard.iss`: instal per pengguna (tanpa admin) ke
-`%LOCALAPPDATA%\Programs\VisionGuard`, menyertakan DLL runtime VC++, menutup aplikasi (tray) sebelum
+`%LOCALAPPDATA%\Programs\VisionGuard`, menyalin seluruh folder Release secara rekursif (termasuk
+`libtensorflowlite_c-win.dll` dan `dartcv.dll`; ISCC berhenti dengan `#error` bila salah satunya hilang), menyertakan DLL
+runtime VC++, menutup aplikasi (tray) sebelum
 uninstall, menghapus nilai autostart HKCU Run dan basis data lokal saat uninstall. Belum diuji compile
 di mesin ini (Inno Setup belum terpasang).
 
@@ -150,7 +179,10 @@ dart run msix:create --store --windows-build-args="--dart-define=API_BASE_URL=ht
 # hasil: build\windows\x64\runner\Release\visionguard.msix
 ```
 `--store` tidak menandatangani paket (Microsoft menandatanganinya saat sertifikasi). Unggah `.msix` di
-Partner Center → Submission → Packages. Runtime VC++ sudah disertakan `msix` otomatis.
+Partner Center → Submission → Packages. Runtime VC++ sudah disertakan `msix` otomatis. `msix` mengemas
+seluruh folder Release, jadi `libtensorflowlite_c-win.dll` dan `dartcv.dll` ikut (§2.0). Cek isi paket:
+`Expand-Archive visionguard.msix -DestinationPath $env:TEMP\vgmsix` lalu pastikan
+`libtensorflowlite_c-win.dll` dan `dartcv.dll` ada.
 
 ### 3.3 Uji lokal sebelum unggah (sideload)
 
@@ -159,7 +191,11 @@ dart run msix:create --windows-build-args="--dart-define=API_BASE_URL=https://<d
 ```
 Tanpa `--store`, `msix` menandatangani dengan sertifikat uji bawaannya dan memasangnya ke penyimpanan
 sertifikat tepercaya (butuh konfirmasi admin) — **hanya di PC uji**. Pasang `.msix`, lalu cek:
-- Aplikasi terbuka, login ke backend HTTPS, kamera berjalan (izin webcam Windows).
+- Aplikasi terbuka, login ke backend HTTPS, kamera berjalan (izin webcam Windows): Kalibrasi
+  menampilkan pratinjau, "Wajah terdeteksi", dan EAR langsung; Dashboard menampilkan
+  "Mesin deteksi: MediaPipe … fps".
+- Matikan akses kamera (Pengaturan Windows → Privasi & keamanan → Kamera) → Kalibrasi/Dashboard
+  menampilkan pesan error kamera, bukan data tiruan.
 - Pengaturan → "Jalankan saat komputer menyala" → aktif → Windows **Pengaturan → Aplikasi → Startup**
   menampilkan VisionGuard aktif → keluar & masuk ulang Windows → VisionGuard terbuka di tray.
 - Matikan dari Pengaturan Windows → toggle di aplikasi menampilkan pesan "dimatikan di Pengaturan Windows".
@@ -197,7 +233,8 @@ Teks: `store/description_id.md` & `store/description_en.md`. Aset & batas ukuran
 - [ ] Screenshot 3–5 (Windows & Android)
 - [ ] Tagline + deskripsi panjang ID/EN
 - [ ] Tautan kebijakan privasi `https://<domain>/privacy` di deskripsi
-- [ ] Catatan "mode demo (Midtrans Sandbox)" & "Windows: deteksi mode simulasi" bila masih berlaku
+- [ ] Catatan "mode demo (Midtrans Sandbox)" bila masih berlaku
+- [ ] ZIP/installer Windows berisi `libtensorflowlite_c-win.dll` & `dartcv.dll` (§2.0); `--diagnose-camera` lulus
 
 ### Uptodown
 
@@ -213,7 +250,7 @@ Teks: `store/description_id.md` & `store/description_en.md`. Aset & batas ukuran
 ### Microsoft Store
 
 - [ ] Nama "VisionGuard" direservasi; identitas diisi di `msix_config` (§3.1)
-- [ ] `visionguard.msix` dari `dart run msix:create --store` (§3.2) + uji sideload (§3.3)
+- [ ] `visionguard.msix` dari `dart run msix:create --store` (§3.2) + uji sideload (§3.3), berisi `libtensorflowlite_c-win.dll` & `dartcv.dll`
 - [ ] Logo paket (otomatis dari `logo_path`) + logo toko 1:1 300×300 (`store/assets/icon_300.png`)
 - [ ] (Disarankan) poster 2:3 720×1080 & kotak 1:1 1080×1080
 - [ ] Screenshot desktop ≥ 1366×768, min. 1 (disarankan 4–6)

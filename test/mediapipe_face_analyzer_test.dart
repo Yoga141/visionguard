@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -11,7 +12,9 @@ import 'package:visionguard/cv_engine/distance_estimator.dart';
 import 'package:visionguard/cv_engine/dummy_face_analyzer.dart';
 import 'package:visionguard/cv_engine/face_analyzer.dart';
 import 'package:visionguard/cv_engine/face_mesh_geometry.dart';
+import 'package:visionguard/cv_engine/isolate_face_analyzer.dart';
 import 'package:visionguard/cv_engine/mediapipe_face_analyzer.dart';
+import 'package:visionguard/cv_engine/simulation_mode.dart';
 
 const _n = CvConstants.landmarkInputSize;
 
@@ -308,32 +311,59 @@ void main() {
     });
   });
 
-  group('Pemilihan analyzer & fallback', () {
-    test('Windows → mode simulasi dengan alasan; opsi demo tetap ada', () async {
-      final a = await selectFaceAnalyzer(platform: TargetPlatform.windows, underTest: false);
-      expect(a, isA<DummyFaceAnalyzer>());
-      expect(a.name, contains('Mode simulasi'));
-      expect(a.name, contains('image stream'));
+  group('Pemilihan analyzer (tanpa fallback simulasi, §16 #39)', () {
+    test('Windows → MediaPipe (pabrik isolate) dipakai bila termuat', () async {
+      final ok = _OkAnalyzer();
+      final a = await selectFaceAnalyzer(
+          platform: TargetPlatform.windows, underTest: false, simulation: false, createMediaPipe: () => ok);
+      expect(identical(a, ok), isTrue);
     });
 
-    test('Android + model gagal dimuat → mode simulasi, analyzer gagal di-dispose', () async {
+    test('Windows tanpa pabrik → IsolateFaceAnalyzer; runtime TFLite hilang → error jelas', () async {
+      // Di flutter test, exe = flutter_tester.exe; folder itu tidak berisi
+      // libtensorflowlite_c-win.dll → runtime tidak ada.
+      final a = await selectFaceAnalyzer(platform: TargetPlatform.windows, underTest: false, simulation: false);
+      expect(a, isA<UnavailableFaceAnalyzer>());
+      expect(a, isNot(isA<DummyFaceAnalyzer>()));
+      expect((a as UnavailableFaceAnalyzer).reason, contains('libtensorflowlite_c-win.dll'));
+      await expectLater(a.load(), throwsA(isA<FaceAnalyzerUnavailableException>()));
+    }, skip: Platform.isWindows ? false : 'khusus host Windows');
+
+    test('Android + model gagal dimuat → tidak tersedia (bukan simulasi), analyzer gagal di-dispose', () async {
       final failing = _FailingAnalyzer();
       final a = await selectFaceAnalyzer(
-          platform: TargetPlatform.android, underTest: false, createMediaPipe: () => failing);
-      expect(a, isA<DummyFaceAnalyzer>());
-      expect(a.name, contains('gagal dimuat'));
+          platform: TargetPlatform.android, underTest: false, simulation: false, createMediaPipe: () => failing);
+      expect(a, isA<UnavailableFaceAnalyzer>());
+      expect(a.name, isNot(contains('simulasi')));
       expect(failing.disposed, isTrue);
+      await expectLater(a.load(), throwsA(isA<FaceAnalyzerUnavailableException>()));
     });
 
     test('Android + model termuat → analyzer MediaPipe dipakai', () async {
       final ok = _OkAnalyzer();
       final a = await selectFaceAnalyzer(
-          platform: TargetPlatform.android, underTest: false, createMediaPipe: () => ok);
+          platform: TargetPlatform.android, underTest: false, simulation: false, createMediaPipe: () => ok);
       expect(identical(a, ok), isTrue);
+    });
+
+    test('platform lain (Linux) → tidak tersedia, bukan simulasi', () async {
+      final a = await selectFaceAnalyzer(platform: TargetPlatform.linux, underTest: false, simulation: false);
+      expect(a, isA<UnavailableFaceAnalyzer>());
+    });
+
+    test('VG_SIMULATION (debug) → analyzer tiruan; build release mengabaikannya', () async {
+      final a = await selectFaceAnalyzer(platform: TargetPlatform.windows, underTest: false, simulation: true);
+      expect(a, isA<DummyFaceAnalyzer>());
+      expect(simulationRequested(requested: true, releaseMode: false), isTrue);
+      expect(simulationRequested(requested: true, releaseMode: true), isFalse);
+      expect(simulationAllowed(underTest: false, requested: true, releaseMode: true), isFalse);
+      expect(simulationAllowed(underTest: false, requested: false, releaseMode: false), isFalse);
+      expect(simulationAllowed(underTest: true, requested: false, releaseMode: true), isTrue);
     });
 
     test('di bawah flutter test → selalu dummy', () async {
       expect(await selectFaceAnalyzer(platform: TargetPlatform.android), isA<DummyFaceAnalyzer>());
+      expect(await selectFaceAnalyzer(platform: TargetPlatform.windows), isA<DummyFaceAnalyzer>());
     });
   });
 

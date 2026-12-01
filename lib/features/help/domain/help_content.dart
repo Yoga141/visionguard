@@ -54,10 +54,12 @@ List<HelpSection> helpSections() {
               'rapat), atau perangkat tidak punya kamera. Saat kamera dipakai aplikasi lain, '
               'VisionGuard beralih ke Mode Timer dan mencoba lagi tiap '
               '${CvConstants.cameraRetryInterval.inSeconds} detik.'),
-      const HelpEntry('Apa itu "Mode simulasi"?',
-          'Bila deteksi wajah asli belum didukung di perangkat (saat ini Windows), aplikasi '
-              'memakai data wajah tiruan agar fitur tetap bisa dicoba. Angka di mode ini bukan '
-              'hasil pengukuran mata Anda.'),
+      const HelpEntry('Bagaimana kamera dipakai di Windows?',
+          'VisionGuard membuka webcam dan mendeteksi wajah dengan MediaPipe langsung di komputer '
+              'Anda, sama seperti di Android. Pratinjau di Dashboard menampilkan frame yang sedang '
+              'dianalisis. Bila kamera tidak ditemukan, sedang dipakai aplikasi lain, atau akses '
+              'kamera dimatikan di Pengaturan Windows → Privasi & keamanan → Kamera, aplikasi '
+              'menampilkan pesan dan beralih ke Mode Timer.'),
       const HelpEntry('Bagaimana menanggapi pengingat?',
           'Tekan Oke untuk mengikuti, atau Tunda 15/30/60 menit. Pada 20-20-20, Oke memulai '
               'hitung mundur 20 detik; alihkan pandangan dari layar sampai selesai. Mode Fokus '

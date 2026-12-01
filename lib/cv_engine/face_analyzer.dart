@@ -36,8 +36,8 @@ class FaceFrameResult {
 ///
 /// MonitoringSession bergantung pada antarmuka ini, bukan langsung pada
 /// MediaPipe, sehingga model dapat diganti dan mudah diuji dengan data tiruan.
-/// Implementasi saat ini: [DummyFaceAnalyzer]. Implementasi berikutnya:
-/// MediaPipeFaceAnalyzer (TFLite via tflite_flutter).
+/// Implementasi: MediaPipeFaceAnalyzer (LiteRT/TFLite via flutter_litert),
+/// IsolateFaceAnalyzer (Windows), dan [DummyFaceAnalyzer] (test/simulasi).
 abstract class FaceAnalyzer {
   /// Memuat model (mis. face_landmarker.tflite).
   Future<void> load();

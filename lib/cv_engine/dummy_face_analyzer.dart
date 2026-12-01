@@ -6,9 +6,9 @@ import 'face_analyzer.dart';
 
 /// Implementasi [FaceAnalyzer] tiruan ("mode simulasi").
 ///
-/// Dipakai di test dan sebagai fallback otomatis bila MediaPipe tidak
-/// didukung platform (mis. Windows tanpa image stream) atau model gagal
-/// dimuat (lihat `selectFaceAnalyzer`). Kelas ini membangkitkan 478 landmark sintetis
+/// Hanya dipakai di `flutter test` dan build debug/profile dengan
+/// `--dart-define=VG_SIMULATION=true` (lihat `selectFaceAnalyzer`); build
+/// release tidak pernah memakainya. Kelas ini membangkitkan 478 landmark sintetis
 /// yang meniru perilaku nyata: mata berkedip (~14x/menit, tutup ±180-300 ms) dan
 /// jarak wajah yang bergerak perlahan antara ±40-65 cm. Dengan begitu rumus
 /// EAR, PERCLOS, jarak, dan skor kelelahan dapat diuji end-to-end.
@@ -44,7 +44,11 @@ class DummyFaceAnalyzer implements FaceAnalyzer {
   Future<void> load() async {
     // Simulasi waktu muat model.
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    _start = DateTime.now();
+    // Waktu acuan = timestamp frame pertama (bukan jam dinding), sehingga
+    // landmark tiruan deterministik untuk frame yang sama — test memakai
+    // timestamp tiruan, dan EAR yang tepat di ambang τ tidak boleh bergantung
+    // pada kapan load() dipanggil.
+    _start = null;
     _nextBlink = null;
     _blinkEnd = null;
   }

@@ -30,7 +30,8 @@ Saran AI adalah fitur resmi (DOCS_SPEC §8.9, SAI-01..03).
 │   credits · ai_assistant · settings · background · eye_check · help    │
 │ cv_engine/ (tanpa UI): CameraSource → FaceAnalyzer → BlinkAnalyzer,     │
 │   DistanceEstimator → SessionEvaluator/FatigueScorer                   │
-│   FaceAnalyzer = MediaPipeFaceAnalyzer (TFLite) | DummyFaceAnalyzer     │
+│   FaceAnalyzer = MediaPipe (Android) | IsolateFaceAnalyzer (Windows)   │
+│   Windows: FrameGrabber (opencv_dart, isolate) → BGRA → previewFrame   │
 │ core/: constants (cv_constants = satu-satunya tempat ambang CV),       │
 │   database (drift SQLite, 6 tabel §12.3), network (Dio + Sanctum)      │
 └───────────────┬────────────────────────────────────────────────────────┘
@@ -126,7 +127,7 @@ Hemat Plus (30, Rp65.000).
 | Area | Status |
 |---|---|
 | Akun, kalibrasi (logika), aktivasi hari & kredit, pengingat PNG-01..07 (≤ 2 dtk, KNR-03), statistik, Saran AI (SAI-01..03), admin | ✅ kode + test |
-| Deteksi wajah asli (MediaPipe) | 🟡 Android/iOS terpasang, belum diuji di HP; Windows mode simulasi |
+| Deteksi wajah asli (MediaPipe) | 🟡 Android/iOS terpasang, belum diuji di HP; Windows: kamera asli terbuka di build release (MSMF 640×480, 15 fps), landmark menunggu `libtensorflowlite_c-win.dll` (§7 P1). Tanpa mode simulasi di release |
 | Latar belakang (tray Windows, foreground service Android), Sesi Cek Mata, autostart | 🟡 kode + test, uji manual belum |
 | Pembayaran Midtrans Sandbox | 🟡 teruji otomatis & simulasi; transaksi Sandbox asli belum |
 | Pengukuran mutu (fps, CPU/RAM, akurasi, baterai, USB-01) | ⏳ belum diukur |
@@ -139,14 +140,22 @@ Coverage backend belum terukur (PHP tanpa Xdebug/PCOV).
 
 - **iOS & macOS** belum pernah di-build: butuh Mac + Xcode. iOS tanpa foreground service kamera; tray &
   autostart macOS belum dibuat.
-- **MediaPipe di Windows**: `camera_windows` 0.3.x tidak menyediakan image stream, dan `tflite_flutter`
-  Windows butuh `libtensorflowlite_c-win.dll` manual. Windows memakai `DummyFaceAnalyzer` berlabel
-  "Mode simulasi" (pratinjau kamera tetap asli).
+- **MediaPipe di Windows** (DOCS_SPEC §16 #39): `camera_windows` 0.3.1 tidak menyediakan image stream,
+  jadi frame diambil `opencv_dart` (VideoCapture MSMF) di isolate; analisis di `IsolateFaceAnalyzer`.
+  Runtime: `flutter_litert` 4.2.0 (§16 #40) membundel `libtensorflowlite_c-win.dll` di samping exe;
+  `windows/blobs/` dan `tool/build_tflite_windows.ps1` tidak dipakai lagi. Exe Release (30 Nov 2026):
+  478 landmark, analisis 14,9 fps, latensi p95 33 ms, pengingat terburuk 1,03 dtk, CPU 6,3 %
+  (README "Performa"). Bila DLL hilang, aplikasi menampilkan "Runtime TFLite … tidak ada", bukan simulasi.
+- `opencv_dart` menambah hook native `dartcv4` untuk **semua** target (termasuk APK Android, ±beberapa MB
+  per ABI) karena `skip_build` tidak per platform; build pertama lebih lama (±10 mnt).
+- Analyzer tiruan (`DummyFaceAnalyzer`) hanya di `flutter test` dan debug/profile dengan
+  `--dart-define=VG_SIMULATION=true`.
 - **Kamera Android di latar**: `camera_android_camerax` terikat ke Activity; saat aplikasi tidak terlihat
   frame berhenti dan pemantauan otomatis dijeda (§16 #32). Layar mati → pemantauan berhenti.
 - **Pembayaran di toko aplikasi**: v1.0 hanya untuk distribusi di luar toko. Rilis ke Google Play /
   App Store **wajib** Google Play Billing / In-App Purchase untuk pembelian kredit (§16 #36); belum dibuat.
-- `flutter build windows` setelah Tahap E belum terverifikasi (build terhenti karena memori sistem).
+- `flutter build windows --release` berhasil (30 Nov 2026, tanpa langkah DLL manual); `--diagnose-camera`
+  lulus (`kamera_terbuka=true landmark_terdeteksi=true`). Tray/autostart di exe ini belum diuji manual.
 - Versi paket ditahan: `tray_manager` 0.8.x / `window_manager` 0.6.x (versi baru butuh Flutter ≥ 3.50);
   `launch_at_startup` tidak dipakai (bentrok `win32` 6).
 - Reset sandi teruji dengan `MAIL_MAILER=log`; SMTP asli belum diuji. Backend belum dideploy (VPS/TLS §4.1).
@@ -167,10 +176,10 @@ Coverage backend belum terukur (PHP tanpa Xdebug/PCOV).
 | P2 | Pasang Xdebug/PCOV → `php artisan test --coverage` (target ≥ 70 % untuk `MonitoringDayService`, `CreditAdjustmentService`, notifikasi pembayaran) |
 | P2 | Bila akan rilis ke **Google Play / App Store**: implementasikan Google Play Billing (Android) / In-App Purchase (iOS) untuk paket kredit — produk konsumsi per paket, verifikasi token/receipt di server (Google Play Developer API / App Store Server API), kredit ditulis ke `credit_ledger` hanya setelah verifikasi (idempoten), Midtrans tetap untuk build di luar toko. Wajib sebelum unggah ke toko (§16 #36) |
 | P1 | Rilis toko (RELEASE.md): deploy backend HTTPS + `/privacy`, ganti ikon bawaan Flutter, buat keystore + `key.properties`, isi identitas Partner Center di `msix_config`, build & uji sideload MSIX (startup task), kompilasi installer Inno, screenshot toko |
-| P1 | Windows di Microsoft Store/itch.io masih deteksi **mode simulasi**: putuskan apakah Hari Pemantauan AI/pembelian kredit di Windows dibuka sebelum deteksi asli (P3 di bawah) tersedia |
+| P1 | Windows (runtime & `--diagnose-camera` sudah lulus 30 Nov 2026): uji Kalibrasi (50 cm & lewati/FOV 60°) dan kedipan/jarak dengan wajah asli di aplikasi; hapus `tool/build_tflite_windows.ps1` bila tidak diperlukan lagi |
 | P2 | Deploy backend (Ubuntu 22.04 + Nginx + PHP-FPM + TLS, §4.1), ganti akun seeder, `CORS_ALLOWED_ORIGINS` |
 | P3 | Revisi SRS/SDD menurut DOCS_SPEC §18 (Saran AI sudah resmi di DOCS_SPEC §8.9) |
-| P3 | Deteksi wajah Windows (plugin kamera dengan frame stream + DLL TFLite); build & uji macOS/iOS |
+| P3 | Build & uji macOS/iOS (macOS belum punya sumber frame; analyzer "tidak tersedia") |
 | P3 | Kamera Android di latar (CameraX + inferensi di dalam service, native) |
 | P3 | Uji akurasi berlabel (AKR-01/02) dan waktu onboarding (USB-01) |
 

@@ -53,11 +53,10 @@ bought through Midtrans (QRIS, e-wallets, virtual accounts — Indonesia). Timer
 This version runs in **demo mode**: payments use the Midtrans Sandbox and no real money is charged.
 
 **Platform notes**
-<!-- Keep while Windows still uses DummyFaceAnalyzer (HANDOFF §6). -->
-- Android: on-device face detection with MediaPipe Face Landmarker.
-- Windows: live camera preview, but face detection is still in **simulation mode** (metrics are
-  simulated) until Windows camera image streaming is supported. 20-20-20 reminders, Timer Mode,
-  statistics, tray, and autostart work fully.
+- Android & Windows: on-device face detection with MediaPipe Face Landmarker; on Windows the webcam
+  is read through Media Foundation. The camera preview shows the frames being analyzed.
+- Requires a camera (built-in or USB webcam). Without one, 20-20-20 Timer Mode, statistics, tray,
+  and autostart still work.
 
 **Important**
 VisionGuard is not a medical device and does not provide diagnoses. If eye discomfort persists, see

@@ -1,14 +1,14 @@
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
-import 'package:tflite_flutter/tflite_flutter.dart';
+import 'package:flutter_litert/native.dart' show Interpreter, InterpreterOptions, IsolateInterpreter;
 
 import '../core/constants/cv_constants.dart';
 import 'camera_source.dart';
 import 'face_analyzer.dart';
 import 'face_mesh_geometry.dart';
 
-/// [FaceAnalyzer] asli: MediaPipe Face Landmarker (TFLite via `tflite_flutter`).
+/// [FaceAnalyzer] asli: MediaPipe Face Landmarker (LiteRT/TFLite via `flutter_litert`).
 ///
 /// Pipeline per frame (DFD 3.1–3.2):
 /// 1. Bila belum ada ROI pelacakan → detektor BlazeFace (128×128, letterbox
@@ -20,12 +20,20 @@ import 'face_mesh_geometry.dart';
 ///    saat wajah hilang), seperti graf MediaPipe.
 ///
 /// Frame hanya dibaca dari memori dan tidak pernah disimpan, di-log, atau
-/// dikirim (PRV-01). Inferensi berjalan di isolate terpisah
-/// ([IsolateInterpreter]) agar UI tidak tersendat; pembatasan fps dilakukan
+/// dikirim (PRV-01). Bawaan (Android/iOS): inferensi di isolate terpisah
+/// ([IsolateInterpreter]) agar UI tidak tersendat. Dengan [models] (byte model
+/// sudah dimuat) kelas ini berjalan *inline* tanpa isolate tambahan — dipakai
+/// `IsolateFaceAnalyzer` (Windows) yang menjalankan seluruh pipeline, termasuk
+/// sampling piksel, di isolate pekerja. Pembatasan fps dilakukan
 /// [CameraSource] dan pemanggil membuang frame saat analisis masih berjalan.
 class MediaPipeFaceAnalyzer implements FaceAnalyzer {
+  MediaPipeFaceAnalyzer({this.models});
+
   static const detectorAsset = 'assets/models/face_detector.tflite';
   static const landmarkAsset = 'assets/models/face_landmarks_detector.tflite';
+
+  /// Byte model (detektor, landmark). null → dimuat dari asset + IsolateInterpreter.
+  final ({Uint8List detector, Uint8List landmarks})? models;
 
   Interpreter? _detector;
   Interpreter? _mesh;
@@ -51,7 +59,8 @@ class MediaPipeFaceAnalyzer implements FaceAnalyzer {
   /// setiap kali detektor gagal, dipertahankan selama wajah ditemukan.
   int _rotationFix = 0;
 
-  bool get isLoaded => _meshIso != null;
+  bool get isLoaded => _ready;
+  bool _ready = false;
 
   @override
   String get name => 'MediaPipe Face Landmarker (TFLite)';
@@ -65,9 +74,14 @@ class MediaPipeFaceAnalyzer implements FaceAnalyzer {
 
   Future<void> _load() async {
     final options = InterpreterOptions()..threads = CvConstants.inferenceThreads;
-    final det = await Interpreter.fromAsset(detectorAsset, options: options);
+    final bytes = models;
+    final det = bytes == null
+        ? await Interpreter.fromAsset(detectorAsset, options: options)
+        : Interpreter.fromBuffer(bytes.detector, options: options);
     _detector = det;
-    final mesh = await Interpreter.fromAsset(landmarkAsset, options: options);
+    final mesh = bytes == null
+        ? await Interpreter.fromAsset(landmarkAsset, options: options)
+        : Interpreter.fromBuffer(bytes.landmarks, options: options);
     _mesh = mesh;
 
     // Verifikasi bentuk tensor agar model yang salah langsung memicu fallback.
@@ -92,8 +106,11 @@ class MediaPipeFaceAnalyzer implements FaceAnalyzer {
     ];
     if (!_meshOuts.contains(_landmarks)) throw StateError('Tensor 478 landmark tidak ditemukan');
 
-    _detectorIso = await IsolateInterpreter.create(address: det.address);
-    _meshIso = await IsolateInterpreter.create(address: mesh.address);
+    if (bytes == null) {
+      _detectorIso = await IsolateInterpreter.create(address: det.address);
+      _meshIso = await IsolateInterpreter.create(address: mesh.address);
+    }
+    _ready = true;
   }
 
   static int _count(List<int> shape) => shape.fold(1, (a, b) => a * b);
@@ -116,9 +133,9 @@ class MediaPipeFaceAnalyzer implements FaceAnalyzer {
   @override
   Future<FaceFrameResult> analyze(CameraFrame frame) async {
     final t = frame.timestamp;
+    if (!isLoaded) return FaceFrameResult.noFace(t);
     final image = frame.image;
-    if (!isLoaded || image == null) return FaceFrameResult.noFace(t);
-    final raw = frameImageFrom(image);
+    final raw = frame.pixels ?? (image == null ? null : frameImageFrom(image));
     if (raw == null) return FaceFrameResult.noFace(t);
     final mapping = UprightMapping(raw.width, raw.height, frame.rotationDegrees + _rotationFix);
 
@@ -151,7 +168,7 @@ class MediaPipeFaceAnalyzer implements FaceAnalyzer {
     final roi = FaceRoi.wholeFrame(mapping.width, mapping.height);
     sampleToTensor(raw, mapping.toRaw.compose(roi.cropToFrame(n)), n, _detIn,
         scale: 2 / 255, offset: -1);
-    await _run(_detectorIso!, _detIn, _detOuts);
+    await _run(_detector!, _detectorIso, _detIn, _detOuts);
     final best = decodeBestFace(_regressors, _scores, _anchors);
     return best == null ? null : roiFromDetection(best, roi);
   }
@@ -160,16 +177,22 @@ class MediaPipeFaceAnalyzer implements FaceAnalyzer {
     const n = CvConstants.landmarkInputSize;
     sampleToTensor(raw, mapping.toRaw.compose(roi.cropToFrame(n)), n, _meshIn,
         scale: 1 / 255, offset: 0);
-    await _run(_meshIso!, _meshIn, _meshOuts);
+    await _run(_mesh!, _meshIso, _meshIn, _meshOuts);
     if (sigmoid(_presence[0]) < CvConstants.facePresenceMin) return null;
     return CropLandmarks(Float32List.fromList(_landmarks));
   }
 
-  static Future<void> _run(IsolateInterpreter iso, Float32List input, List<Float32List> outs) async {
+  static Future<void> _run(
+      Interpreter interpreter, IsolateInterpreter? iso, Float32List input, List<Float32List> outs) async {
     final buffers = <int, Object>{
       for (var i = 0; i < outs.length; i++) i: ByteData(outs[i].lengthInBytes).buffer,
     };
-    await iso.runForMultipleInputs([input.buffer.asUint8List()], buffers);
+    final inputs = [input.buffer.asUint8List()];
+    if (iso != null) {
+      await iso.runForMultipleInputs(inputs, buffers);
+    } else {
+      interpreter.runForMultipleInputs(inputs, buffers);
+    }
     for (var i = 0; i < outs.length; i++) {
       outs[i].setAll(0, (buffers[i]! as ByteBuffer).asFloat32List());
     }
@@ -214,5 +237,6 @@ class MediaPipeFaceAnalyzer implements FaceAnalyzer {
     _mesh = null;
     _track = null;
     _loading = null;
+    _ready = false;
   }
 }

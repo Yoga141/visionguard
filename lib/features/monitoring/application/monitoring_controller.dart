@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/cv_constants.dart';
 import '../../../core/database/app_database.dart';
+import '../../../cv_engine/analysis_stats.dart';
 import '../../../cv_engine/blink_analyzer.dart';
 import '../../../cv_engine/camera_source.dart';
 import '../../../cv_engine/cv_providers.dart';
@@ -36,9 +37,12 @@ enum StartAiOutcome {
   insufficientCredit,
   /// Server tak terjangkau & hari belum aktif → sudah beralih ke Mode Timer.
   offlineTimerMode,
-  /// Kamera dipakai aplikasi lain / izin ditolak → Mode Timer + coba lagi
-  /// tiap 60 detik (UC-09 alur alternatif, PMT-08).
+  /// Kamera tidak ada / dipakai aplikasi lain / izin ditolak → Mode Timer +
+  /// coba lagi tiap 60 detik (UC-09 alur alternatif, PMT-08).
   cameraUnavailable,
+  /// Model/runtime deteksi wajah tidak bisa dimuat → pesan error, kuota/kredit
+  /// tidak dipotong (tidak pernah beralih ke simulasi).
+  analyzerUnavailable,
 }
 
 class MonitoringState {
@@ -49,6 +53,10 @@ class MonitoringState {
   /// true jika frame yang dianalisis berasal dari kamera asli (image stream).
   final bool usingRealCamera;
   final String analyzerName;
+
+  /// Frame teranalisis per detik & latensi frame → hasil (5 detik terakhir).
+  final double analysisFps;
+  final double analysisLatencyMs;
 
   // Metrik (SDD 2.5)
   final double? ear;
@@ -90,6 +98,8 @@ class MonitoringState {
     this.cameraActive = false,
     this.usingRealCamera = false,
     this.analyzerName = '-',
+    this.analysisFps = 0,
+    this.analysisLatencyMs = 0,
     this.ear,
     this.blinkRate,
     this.perclos,
@@ -117,6 +127,8 @@ class MonitoringState {
     bool? cameraActive,
     bool? usingRealCamera,
     String? analyzerName,
+    double? analysisFps,
+    double? analysisLatencyMs,
     double? ear,
     double? blinkRate,
     double? perclos,
@@ -141,6 +153,8 @@ class MonitoringState {
         cameraActive: cameraActive ?? this.cameraActive,
         usingRealCamera: usingRealCamera ?? this.usingRealCamera,
         analyzerName: analyzerName ?? this.analyzerName,
+        analysisFps: analysisFps ?? this.analysisFps,
+        analysisLatencyMs: analysisLatencyMs ?? this.analysisLatencyMs,
         ear: ear ?? this.ear,
         blinkRate: blinkRate ?? this.blinkRate,
         perclos: perclos ?? this.perclos,
@@ -191,6 +205,9 @@ final screenTickerEnabledProvider = Provider<bool>((ref) => true);
 /// disimpan, tidak pernah frame kamera.
 class MonitoringController extends Notifier<MonitoringState> {
   StreamSubscription<CameraFrame>? _sub;
+  /// Kamera putus / direbut aplikasi lain di tengah Mode AI.
+  StreamSubscription<CameraFailure>? _lostSub;
+  final _stats = AnalysisStats();
   /// Detak 1 detik untuk TimerService (Mode AI & Mode Timer).
   Timer? _ticker;
   Timer? _sampleTimer;
@@ -236,6 +253,7 @@ class MonitoringController extends Notifier<MonitoringState> {
   MonitoringState build() {
     ref.onDispose(() {
       _sub?.cancel();
+      _lostSub?.cancel();
       _ticker?.cancel();
       _sampleTimer?.cancel();
       _cameraRetry?.cancel();
@@ -263,6 +281,13 @@ class MonitoringController extends Notifier<MonitoringState> {
     }
 
     state = state.copyWith(starting: true);
+    // Model dimuat dulu: bila deteksi wajah tidak tersedia, kuota/kredit
+    // tidak dipotong dan pengguna melihat alasannya.
+    final analyzerError = await _loadAnalyzer();
+    if (analyzerError != null) {
+      state = state.copyWith(starting: false, message: analyzerError);
+      return StartAiOutcome.analyzerUnavailable;
+    }
     final ActivationResult activation;
     try {
       activation = await ref.read(creditControllerProvider.notifier).activateToday();
@@ -310,14 +335,19 @@ class MonitoringController extends Notifier<MonitoringState> {
     _evaluator = SessionEvaluator();
     _rules = RuleEngine(minDistanceCm: minDistanceCm);
 
-    await _analyzer.load();
+    final analyzerError = await _loadAnalyzer();
+    if (analyzerError != null) {
+      state = state.stopped(message: analyzerError);
+      return StartAiOutcome.analyzerUnavailable;
+    }
     await _camera.start();
     if (_cameraBlocked) {
       await _camera.stop();
       _fallbackToTimerForCamera();
       return StartAiOutcome.cameraUnavailable;
     }
-    _sub = _camera.frames.listen(_onFrame);
+    _stats.reset();
+    _listenCamera();
     state = state.copyWith(
       mode: MonitoringMode.ai,
       starting: false,
@@ -335,22 +365,53 @@ class MonitoringController extends Notifier<MonitoringState> {
     return StartAiOutcome.started;
   }
 
-  /// Kamera ada tetapi tidak bisa dibuka (dipakai aplikasi lain / izin ditolak).
-  bool get _cameraBlocked =>
-      _camera.failure == CameraFailure.unavailable || _camera.failure == CameraFailure.permissionDenied;
+  /// Memuat analyzer; null = siap, selain itu pesan error untuk pengguna.
+  Future<String?> _loadAnalyzer() async {
+    try {
+      await _analyzer.load();
+      return null;
+    } catch (e) {
+      debugPrint('Analyzer gagal dimuat: $e');
+      return 'Deteksi wajah tidak dapat dijalankan: $e Gunakan Mode Timer 20-20-20.';
+    }
+  }
 
-  /// UC-09 alur alternatif: kamera dipakai aplikasi lain → Mode Timer, lalu
-  /// coba lagi tiap 60 detik.
+  void _listenCamera() {
+    _sub = _camera.frames.listen(_onFrame);
+    _lostSub = _camera.lost.listen((_) => _onCameraLost());
+  }
+
+  Future<void> _cancelCamera() async {
+    await _sub?.cancel();
+    _sub = null;
+    await _lostSub?.cancel();
+    _lostSub = null;
+  }
+
+  /// Kamera tidak menghasilkan frame: tidak ada, izin ditolak, atau dipakai
+  /// aplikasi lain. Frame tiruan (hanya test / VG_SIMULATION) tidak dihitung
+  /// sebagai gagal.
+  bool get _cameraBlocked => _camera.failure != CameraFailure.none && !_camera.simulatedFrames;
+
+  /// PMT-08: kamera putus / direbut aplikasi lain saat Mode AI berjalan.
+  void _onCameraLost() {
+    if (state.mode != MonitoringMode.ai || state.paused) return;
+    unawaited(() async {
+      await saveSampleNow();
+      _fallbackToTimerForCamera();
+    }());
+  }
+
+  /// UC-09 alur alternatif: kamera tidak bisa dipakai → Mode Timer, lalu
+  /// coba lagi tiap 60 detik. Pesan menjelaskan penyebabnya.
   void _fallbackToTimerForCamera() {
-    final denied = _camera.failure == CameraFailure.permissionDenied;
+    final failure = _camera.failure == CameraFailure.none ? CameraFailure.unavailable : _camera.failure;
     final seconds = CvConstants.cameraRetryInterval.inSeconds;
     useTimerMode();
     state = state.copyWith(
       starting: false,
       waitingForCamera: true,
-      message: denied
-          ? 'Izin kamera ditolak. Beralih ke Mode Timer; izinkan kamera, dicoba lagi tiap $seconds detik.'
-          : 'Kamera sedang dipakai aplikasi lain. Beralih ke Mode Timer; dicoba lagi tiap $seconds detik.',
+      message: '${cameraFailureMessage(failure)} Beralih ke Mode Timer; dicoba lagi tiap $seconds detik.',
     );
     _cameraRetry = Timer.periodic(CvConstants.cameraRetryInterval, (_) => retryCameraNow());
   }
@@ -393,8 +454,7 @@ class MonitoringController extends Notifier<MonitoringState> {
     _cameraRetry = null;
     _reminders.closeActive();
     if (state.mode == MonitoringMode.ai) await saveSampleNow();
-    await _sub?.cancel();
-    _sub = null;
+    await _cancelCamera();
     await _camera.stop();
     await _endSession();
     state = state.copyWith(
@@ -413,7 +473,8 @@ class MonitoringController extends Notifier<MonitoringState> {
       }
       _blink?.reset();
       _distance?.reset();
-      _sub = _camera.frames.listen(_onFrame);
+      _stats.reset();
+      _listenCamera();
       _sampleTimer = Timer.periodic(MetricsRepository.sampleInterval, (_) => saveSampleNow());
     }
     _beginSession(mode == MonitoringMode.ai ? SessionMode.ai : SessionMode.timer);
@@ -619,8 +680,7 @@ class MonitoringController extends Notifier<MonitoringState> {
     _ticker = null;
     _reminders.closeActive();
     _rules = null;
-    await _sub?.cancel();
-    _sub = null;
+    await _cancelCamera();
     await _camera.stop();
     _blink?.reset();
     _distance?.reset();
@@ -633,6 +693,11 @@ class MonitoringController extends Notifier<MonitoringState> {
     _busy = true;
     try {
       final result = await _analyzer.analyze(frame);
+      if (_blink == null || _sub == null) return; // berhenti selama analisis
+      // Pratinjau (Windows) menampilkan frame yang baru saja dianalisis.
+      _camera.markAnalyzed(frame);
+      final done = DateTime.now();
+      _stats.record(done, done.difference(frame.timestamp));
       final blink = _blink!.update(result);
       final distance = _distance!.update(result);
       // PERCLOS & skor tiap 10 detik; dijeda bila wajah hilang > 10 detik.
@@ -661,6 +726,8 @@ class MonitoringController extends Notifier<MonitoringState> {
         faceDetected: valid,
         facePaused: evaluator.paused,
         screenMinutes: evaluator.screenMinutes,
+        analysisFps: _stats.fps,
+        analysisLatencyMs: _stats.meanLatencyMs,
       );
     } finally {
       _busy = false;

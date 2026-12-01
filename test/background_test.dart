@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:visionguard/core/database/app_database.dart';
 import 'package:visionguard/core/database/database_providers.dart';
 import 'package:visionguard/cv_engine/camera_source.dart';
+import 'package:visionguard/cv_engine/isolate_face_analyzer.dart';
 import 'package:visionguard/cv_engine/cv_providers.dart';
 import 'package:visionguard/features/auth/application/auth_controller.dart';
 import 'package:visionguard/features/background/application/app_visibility.dart';
@@ -34,14 +35,27 @@ import 'database_test.dart' show memoryDb;
 /// Kamera tiruan: [blocked] = kamera dipakai aplikasi lain (PMT-08).
 class FakeCameraSource extends CameraSource {
   bool blocked = false;
+  /// Penyebab saat [blocked] (bawaan: dipakai aplikasi lain).
+  CameraFailure blockedAs = CameraFailure.unavailable;
   int starts = 0;
   bool _on = false;
   CameraFailure _failure = CameraFailure.none;
+  final lostCtrl = StreamController<CameraFailure>.broadcast();
+
+  /// Kamera direbut aplikasi lain di tengah sesi.
+  void loseCamera() {
+    _failure = CameraFailure.unavailable;
+    _on = false;
+    lostCtrl.add(CameraFailure.unavailable);
+  }
+
+  @override
+  Stream<CameraFailure> get lost => lostCtrl.stream;
 
   @override
   Future<void> start() async {
     starts++;
-    _failure = blocked ? CameraFailure.unavailable : CameraFailure.none;
+    _failure = blocked ? blockedAs : CameraFailure.none;
     _on = !blocked;
   }
 
@@ -223,6 +237,48 @@ void main() {
 
       final modes = (await db.select(db.sessions).get()).map((s) => s.mode);
       expect(modes, [SessionMode.timer, SessionMode.ai]);
+    });
+
+    test('kamera tidak ditemukan → pesan jelas + Mode Timer (bukan simulasi)', () async {
+      camera
+        ..blocked = true
+        ..blockedAs = CameraFailure.noCamera;
+      expect(await ctrl().startAi(), StartAiOutcome.cameraUnavailable);
+      expect(st().mode, MonitoringMode.timer);
+      expect(st().message, contains('Kamera tidak ditemukan'));
+      expect(st().cameraActive, isFalse);
+    });
+
+    test('kamera direbut di tengah Mode AI → Mode Timer + coba lagi tiap 60 dtk', () async {
+      expect(await ctrl().startAi(), StartAiOutcome.started);
+      camera.blocked = true;
+      camera.loseCamera();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(st().mode, MonitoringMode.timer);
+      expect(st().waitingForCamera, isTrue);
+      expect(st().message, contains('dipakai aplikasi lain'));
+      camera.blocked = false;
+      expect(await ctrl().retryCameraNow(), isTrue);
+      expect(st().mode, MonitoringMode.ai);
+      expect(credits.activations, 1, reason: 'hari yang sama, tidak dipotong lagi');
+    });
+
+    test('kalibrasi: kamera tidak bisa dibuka → langkah error + Coba lagi berhasil', () async {
+      camera
+        ..blocked = true
+        ..blockedAs = CameraFailure.permissionDenied;
+      final cal = container.read(calibrationControllerProvider.notifier);
+      await cal.retryCamera();
+      var s = container.read(calibrationControllerProvider);
+      expect(s.step, CalibrationStep.error);
+      expect(s.message, contains('ditolak'));
+      expect(s.usingRealCamera, isFalse);
+      camera.blocked = false;
+      await cal.retryCamera();
+      s = container.read(calibrationControllerProvider);
+      expect(s.step, CalibrationStep.done, reason: 'kalibrasi tersimpan untuk fake-cam');
+      expect(s.usingRealCamera, isTrue);
+      await cal.stopCamera();
     });
 
     test('Mode Timer pilihan pengguna tidak memicu coba ulang kamera', () async {
@@ -451,6 +507,41 @@ void main() {
 
     test('platform tanpa autostart → toggle nonaktif', () {
       expect(const UnsupportedAutostart().isSupported, isFalse);
+    });
+  });
+
+  group('Deteksi wajah tidak tersedia (release tanpa simulasi)', () {
+    test('startAi → analyzerUnavailable, kuota/kredit tidak dipotong, kamera tidak dinyalakan', () async {
+      final db = memoryDb();
+      final camera = FakeCameraSource();
+      final credits = CountingCreditRepository();
+      final c = ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        cameraSourceProvider.overrideWithValue(camera),
+        creditRepositoryProvider.overrideWithValue(credits),
+        foregroundServiceProvider.overrideWithValue(FakeForegroundService()),
+        faceAnalyzerProvider.overrideWithValue(
+            UnavailableFaceAnalyzer('Runtime TFLite (libtensorflowlite_c-win.dll) tidak ada.')),
+      ]);
+      await c.read(calibrationRepositoryProvider).save(cameraId: 'fake-cam', earBaseline: 0.3, focalPx: 600);
+      await c.read(calibrationControllerProvider.notifier).restoreSaved(cameraId: 'fake-cam');
+
+      final m = c.read(monitoringControllerProvider.notifier);
+      expect(await m.startAi(), StartAiOutcome.analyzerUnavailable);
+      final st = c.read(monitoringControllerProvider);
+      expect(st.mode, MonitoringMode.idle);
+      expect(st.starting, isFalse);
+      expect(st.message, contains('libtensorflowlite_c-win.dll'));
+      expect(credits.activations, 0);
+      expect(camera.starts, 0);
+
+      // Kalibrasi juga menampilkan error, bukan frame tiruan.
+      final cal = c.read(calibrationControllerProvider.notifier);
+      await cal.startCamera();
+      expect(c.read(calibrationControllerProvider).step, CalibrationStep.error);
+      expect(camera.starts, 0);
+      c.dispose();
+      await db.close();
     });
   });
 }
