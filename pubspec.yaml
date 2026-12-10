@@ -70,6 +70,9 @@ dev_dependencies:
   drift_dev: ^2.35.2
   build_runner: ^2.17.1
   msix: ^3.18.0
+  # Launcher icon Windows & Android dari assets/icon/app_icon.png
+  # (dart run flutter_launcher_icons)
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
@@ -79,6 +82,8 @@ flutter:
     - assets/models/face_landmarks_detector.tflite
     # Ikon system tray Windows (S-11), salinan windows/runner/resources/app_icon.ico
     - assets/tray/tray_icon.ico
+    # Sumber launcher icon (dipakai flutter_launcher_icons, bukan saat runtime)
+    - assets/icon/
     # Suara peringatan lembut (chime) untuk pengingat
     - assets/sounds/reminder_chime.wav
 
@@ -95,6 +100,18 @@ hooks:
       include_modules:
         - imgproc
         - videoio
+
+# Launcher icon Windows & Android (dart run flutter_launcher_icons)
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/app_icon.png"
+  adaptive_icon_background: "#0B1628"
+  adaptive_icon_foreground: "assets/icon/app_icon.png"
+  windows:
+    generate: true
+    image_path: "assets/icon/app_icon.png"
+    icon_size: 256
 
 msix_config:
   display_name: VisionGuard
