@@ -1,0 +1,3 @@
+# Hook Wasmer: dijalankan otomatis setiap deploy, tanpa konfirmasi interaktif.
+[scripts]
+after_deploy = "php artisan migrate --force && php artisan db:seed --force"
