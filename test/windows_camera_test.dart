@@ -1,4 +1,6 @@
 
+import 'dart:io' show Platform;
+
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -308,20 +310,23 @@ void main() {
     });
 
     test('runtime TFLite Windows tidak ada → pesan jelas sebelum isolate dibuat', () {
+      final sep = Platform.pathSeparator;
+      final exe = Platform.isWindows ? r'C:\app\visionguard.exe' : '/app/visionguard.exe';
+      final expectedDll = '${Platform.isWindows ? r'C:\app' : '/app'}${sep}libtensorflowlite_c-win.dll';
       expect(
-        () => checkWindowsTfliteRuntime(executable: r'C:\app\visionguard.exe', exists: (_) => false),
+        () => checkWindowsTfliteRuntime(executable: exe, exists: (_) => false),
         throwsA(isA<FaceAnalyzerUnavailableException>()
             .having((e) => e.message, 'message', contains('libtensorflowlite_c-win.dll'))),
       );
       String? asked;
       checkWindowsTfliteRuntime(
-          executable: r'C:\app\visionguard.exe',
+          executable: exe,
           exists: (p) {
             asked = p;
             return true;
           });
       // flutter_litert membuka DLL langsung dari folder exe (tanpa blobs\).
-      expect(asked, r'C:\app\libtensorflowlite_c-win.dll');
+      expect(asked, expectedDll);
     });
 
     test('belum dimuat → noFace tanpa crash', () async {

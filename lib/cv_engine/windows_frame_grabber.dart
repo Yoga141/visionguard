@@ -118,7 +118,8 @@ class _GrabberConfig {
 }
 
 /// Berapa `read()` gagal berturut-turut sebelum kamera dianggap putus.
-const _maxReadFailures = 30;
+/// 250 × 20 ms ≈ 5 detik agar fluktuasi driver sesaat tidak memutus kamera.
+const _maxReadFailures = 250;
 
 /// Titik masuk isolate. Pesan ke isolate utama:
 /// `['opened', backend, w, h]`, `['error', alasan]`, frame [encodeFrame],
@@ -132,9 +133,10 @@ Future<void> _grabberMain(_GrabberConfig cfg) async {
   });
 
   cv.VideoCapture? cap;
-  // MSMF = Media Foundation (bawaan Windows 10/11); DirectShow cadangan untuk
-  // driver lama. Keduanya tidak butuh FFmpeg.
-  for (final api in const [cv.CAP_MSMF, cv.CAP_DSHOW]) {
+  // DirectShow (CAP_DSHOW) diprioritaskan karena lebih stabil menahan stream
+  // kontinu tanpa putus-sambung di webcam laptop Windows; MSMF & CAP_ANY
+  // sebagai cadangan.
+  for (final api in const [cv.CAP_DSHOW, cv.CAP_MSMF, cv.CAP_ANY]) {
     try {
       final c = cv.VideoCapture.fromDevice(cfg.deviceIndex, apiPreference: api);
       if (c.isOpened) {
@@ -147,24 +149,27 @@ Future<void> _grabberMain(_GrabberConfig cfg) async {
           cap = c;
           break;
         }
+        debugPrint('Kamera Windows: probe gagal pada backend=$api, index=${cfg.deviceIndex}');
         c.release();
+      } else {
+        debugPrint('Kamera Windows: gagal membuka backend=$api, index=${cfg.deviceIndex}');
       }
       c.dispose();
-    } catch (_) {
-      // Backend ini gagal → coba berikutnya.
+    } catch (e) {
+      debugPrint('Kamera Windows: exception backend=$api ($e)');
     }
   }
   if (cap == null) {
+    debugPrint('Kamera Windows: semua backend gagal membuka device index=${cfg.deviceIndex}');
     cfg.port.send(['error', 'open']);
     control.close();
     return;
   }
-  cfg.port.send([
-    'opened',
-    cap.getBackendName(),
-    cap.get(cv.CAP_PROP_FRAME_WIDTH).round(),
-    cap.get(cv.CAP_PROP_FRAME_HEIGHT).round(),
-  ]);
+  final backend = cap.getBackendName();
+  final actualW = cap.get(cv.CAP_PROP_FRAME_WIDTH).round();
+  final actualH = cap.get(cv.CAP_PROP_FRAME_HEIGHT).round();
+  debugPrint('Kamera Windows terbuka: backend=$backend, index=${cfg.deviceIndex}, ${actualW}x$actualH');
+  cfg.port.send(['opened', backend, actualW, actualH]);
 
   final throttle = FrameThrottle(cfg.fps);
   final mat = cv.Mat.empty();
@@ -172,22 +177,31 @@ Future<void> _grabberMain(_GrabberConfig cfg) async {
   while (running) {
     final (ok, m) = cap.read(m: mat);
     if (!ok || m.isEmpty) {
-      if (++failures >= _maxReadFailures) {
+      failures++;
+      if (failures == 1 || failures % 50 == 0) {
+        debugPrint('Kamera Windows: gagal baca frame sementara ($failures/$_maxReadFailures)');
+      }
+      if (failures >= _maxReadFailures) {
+        debugPrint('Kamera Windows: kamera terputus setelah $failures kegagalan baca (>5 dtk)');
         cfg.port.send(['error', 'lost']);
         break;
       }
       await Future<void>.delayed(const Duration(milliseconds: 20));
       continue;
     }
-    failures = 0;
+    if (failures > 0) {
+      debugPrint('Kamera Windows: baca frame pulih setelah $failures kegagalan sementara');
+      failures = 0;
+    }
     final now = DateTime.now();
     if (throttle.accept(now)) cfg.port.send(encodeFrame(m, now));
-    // read() memblokir sampai frame berikutnya; beri kesempatan pesan 'stop'.
+    // Terus kuras buffer kamera secara kontinu; beri kesempatan pesan 'stop'.
     await Future<void>.delayed(Duration.zero);
   }
   mat.dispose();
   cap.release();
   cap.dispose();
+  debugPrint('Kamera Windows ditutup (backend=$backend, running=$running)');
   cfg.port.send(['stopped']);
   control.close();
 }

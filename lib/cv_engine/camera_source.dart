@@ -238,15 +238,21 @@ class CameraSource {
   }
 
   Future<void> _startGrabber(int index, CameraDescription camera) async {
+    final deviceIndex = index < 0 ? 0 : index;
+    debugPrint('CameraSource: membuka grabber Windows (index=$deviceIndex, camera=${camera.name})');
     final g = _grabberFactory();
     final ok = await g.start(
-      deviceIndex: index < 0 ? 0 : index,
+      deviceIndex: deviceIndex,
       fps: targetFps,
       onFrame: _onGrabbed,
-      onLost: (_) => _onLost(),
+      onLost: (reason) => _onLost(reason),
     );
-    if (!ok) throw CameraException('camera_unavailable', 'Kamera tidak bisa dibuka');
+    if (!ok) {
+      debugPrint('CameraSource: grabber Windows gagal dibuka (index=$deviceIndex)');
+      throw CameraException('camera_unavailable', 'Kamera tidak bisa dibuka');
+    }
     if (!_running) {
+      debugPrint('CameraSource: stop dipanggil saat grabber sedang dibuka → tutup grabber');
       await g.stop();
       return;
     }
@@ -254,6 +260,7 @@ class CameraSource {
     _cameraId = camera.name;
     _usingRealCamera = true;
     lastError = null;
+    debugPrint('CameraSource: grabber Windows aktif (backend=${g.backendName}, camera=$_cameraId)');
   }
 
   void _onGrabbed(GrabbedFrame f) {
@@ -266,8 +273,9 @@ class CameraSource {
     ));
   }
 
-  void _onLost() {
+  void _onLost([String reason = 'unknown']) {
     if (!_running) return;
+    debugPrint('CameraSource: kamera terputus (reason=$reason, camera=$_cameraId)');
     _failure = CameraFailure.unavailable;
     _usingRealCamera = false;
     final g = _grabber;
@@ -361,6 +369,9 @@ class CameraSource {
   }
 
   Future<void> stop() async {
+    if (_running || _grabber != null || _controller != null) {
+      debugPrint('CameraSource: menghentikan kamera (camera=$_cameraId, grabber=${_grabber != null})');
+    }
     _running = false;
     _simTimer?.cancel();
     _simTimer = null;

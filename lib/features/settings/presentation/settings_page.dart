@@ -7,6 +7,7 @@ import '../../../app/router.dart';
 import '../../../core/constants/cv_constants.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../monitoring/application/monitoring_controller.dart';
+import '../../reminders/data/notification_service.dart';
 import '../application/settings_controller.dart';
 import '../../../shared/widgets/help_button.dart';
 import '../../help/domain/help_content.dart';
@@ -146,11 +147,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         secondary: const Icon(Icons.notifications_outlined),
                         title: const Text('Notifikasi'),
                         value: s.notificationEnabled,
-                        onChanged: _ctrl.setNotification,
+                        onChanged: (v) async {
+                          await _ctrl.setNotification(v);
+                          if (v) {
+                            final notifier = ref.read(systemNotifierProvider);
+                            if (notifier is LocalSystemNotifier) {
+                              await notifier.requestPermission();
+                            }
+                          }
+                        },
                       ),
                       SwitchListTile(
                         secondary: const Icon(Icons.volume_up_outlined),
-                        title: const Text('Suara'),
+                        title: const Text('Suara Peringatan'),
+                        subtitle: const Text('Putar suara chime lembut saat peringatan muncul'),
                         value: s.soundEnabled,
                         onChanged: _ctrl.setSound,
                       ),

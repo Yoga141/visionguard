@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/cv_constants.dart';
@@ -10,6 +9,7 @@ import '../../background/application/app_visibility.dart';
 import '../../monitoring/data/alert_repository.dart';
 import '../../settings/application/settings_controller.dart';
 import '../data/notification_service.dart';
+import '../data/sound_service.dart';
 import '../domain/reminder.dart';
 import 'break_verifier.dart';
 import 'reminder_hold.dart';
@@ -148,27 +148,37 @@ class ReminderController extends Notifier<ReminderState> {
       snoozedUntil: state.snoozedUntil,
       focusUntil: state.focusUntil,
     );
-    _autoDismiss = Timer(CvConstants.reminderAutoDismiss, autoDismissNow);
+    // Tetap tampil sampai pengguna menekan Oke atau Tunda (persistent).
+    _autoDismiss?.cancel();
+    _autoDismiss = null;
     unawaited(_deliver(type, s));
     return true;
   }
 
   Future<void> _deliver(ReminderType type, AppSettings s) async {
     var notified = false;
-    // Jendela di tray / aplikasi di latar: pop-up tidak terlihat, jadi
-    // pengingat selalu dikirim lewat notifikasi sistem (S-11, PMT-06).
+    // Jendela di tray / diminimize / aplikasi di latar: pop-up tidak terlihat,
+    // jadi pengingat dikirim lewat notifikasi sistem (S-11, PMT-06).
     final hidden = ref.read(appInBackgroundProvider);
+    final playCustomInApp = !hidden && s.soundEnabled;
     if (s.notificationEnabled || hidden) {
-      notified = await _notifier.show(title: type.title, body: type.message, sound: s.soundEnabled);
+      // Di foreground, suara diputar oleh audioplayers sehingga notifikasi OS
+      // disenyapkan agar tidak bertumpuk. Di background, notifikasi OS
+      // memutar suara (playSound: true) kecuali jika notifikasi gagal.
+      notified = await _notifier.show(
+        title: type.title,
+        body: type.message,
+        sound: hidden ? s.soundEnabled : false,
+      );
+    }
+    if (playCustomInApp || (hidden && s.soundEnabled && !notified)) {
+      unawaited(ref.read(reminderSoundProvider).playAlert());
     }
     final current = state.active;
     if (current == null || current.type != type) return;
     if (!notified && !state.popupVisible) {
       // Notifikasi tidak didukung / izin ditolak → tetap pakai pop-up.
       state = _copy(popupVisible: true);
-    }
-    if (s.soundEnabled && !notified) {
-      unawaited(SystemSound.play(SystemSoundType.alert));
     }
   }
 

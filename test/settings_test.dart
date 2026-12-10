@@ -136,7 +136,7 @@ void main() {
     testWidgets('menampilkan semua opsi S-10', (tester) async {
       final c = await pumpPage(tester);
       for (final t in [
-        'Rendah', 'Sedang', 'Tinggi', 'Pop-up', 'Notifikasi', 'Suara', //
+        'Rendah', 'Sedang', 'Tinggi', 'Pop-up', 'Notifikasi', 'Suara Peringatan', //
         'Kembalikan ke bawaan', 'Logout', 'Hapus Akun',
         'Hanya tersedia di aplikasi desktop Windows.',
       ]) {

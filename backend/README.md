@@ -10,7 +10,7 @@ Acuan: `../DOCS_SPEC.md` §8 (termasuk §8.9 Saran AI), §11, §12.2, §13.2 dan
 
 ## Instalasi (Windows, Laravel Herd + MySQL lokal)
 
-1. Pasang [Laravel Herd](https://herd.laravel.com) (menyediakan `php` dan `composer`) dan MySQL 8.
+1. Pasang [Laravel Herd](https://herd.laravel.com) (menyediakan `php` dan `composer`, pastikan ekstensi PHP `intl` / `ext-intl` aktif — dibutuhkan oleh Filament) dan MySQL 8.
 2. Buat database:
    ```sql
    CREATE DATABASE visionguard CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

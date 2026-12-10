@@ -60,6 +60,7 @@ dependencies:
   # → autostart memakai startup task MSIX, bukan registri HKCU Run.
   # Versi sama dengan yang sudah terkunci sebagai dependensi transitif.
   ffi: ^2.2.0
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -78,6 +79,8 @@ flutter:
     - assets/models/face_landmarks_detector.tflite
     # Ikon system tray Windows (S-11), salinan windows/runner/resources/app_icon.ico
     - assets/tray/tray_icon.ico
+    # Suara peringatan lembut (chime) untuk pengingat
+    - assets/sounds/reminder_chime.wav
 
 # Paket MSIX untuk Microsoft Store (lihat RELEASE.md §3):
 #   dart run msix:create --store

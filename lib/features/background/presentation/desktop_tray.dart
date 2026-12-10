@@ -57,6 +57,12 @@ class DesktopTray {
         if (e is win.WindowCloseRequestedEvent && !_quitting) {
           e.request.cancel();
           hideToTray();
+        } else if (e is win.WindowMinimizedEvent || e is win.WindowBlurredEvent) {
+          _container.read(appInBackgroundProvider.notifier).state = true;
+        } else if (e is win.WindowRestoredEvent || e is win.WindowFocusedEvent) {
+          if (!window.isMinimized) {
+            _container.read(appInBackgroundProvider.notifier).state = false;
+          }
         }
       });
       _subs

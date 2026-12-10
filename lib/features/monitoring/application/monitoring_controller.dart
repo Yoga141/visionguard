@@ -458,7 +458,11 @@ class MonitoringController extends Notifier<MonitoringState> {
     await _camera.stop();
     await _endSession();
     state = state.copyWith(
-        paused: true, cameraActive: false, waitingForCamera: false, message: 'Pemantauan dijeda.');
+        paused: true,
+        cameraActive: false,
+        usingRealCamera: false,
+        waitingForCamera: false,
+        message: 'Pemantauan dijeda.');
   }
 
   Future<void> resume() async {
@@ -482,6 +486,7 @@ class MonitoringController extends Notifier<MonitoringState> {
     state = state.copyWith(
       paused: false,
       cameraActive: mode == MonitoringMode.ai && _camera.usingRealCamera,
+      usingRealCamera: mode == MonitoringMode.ai && _camera.streamingRealFrames,
       message: 'Pemantauan dilanjutkan.',
     );
   }

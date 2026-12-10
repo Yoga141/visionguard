@@ -56,11 +56,23 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                logger.warn("android/key.properties tidak ada: APK release ditandatangani kunci DEBUG (jangan didistribusikan).")
-                signingConfigs.getByName("debug")
+            val allowDebugReleaseSigning =
+                project.findProperty("allowDebugReleaseSigning")?.toString()?.toBoolean() == true
+            val isReleaseTask = gradle.startParameter.taskNames.any {
+                it.contains("release", ignoreCase = true)
+            }
+            signingConfig = when {
+                hasReleaseKeystore -> signingConfigs.getByName("release")
+                allowDebugReleaseSigning -> {
+                    logger.warn("android/key.properties tidak ada: APK release ditandatangani kunci DEBUG karena allowDebugReleaseSigning=true (jangan didistribusikan).")
+                    signingConfigs.getByName("debug")
+                }
+                isReleaseTask -> throw GradleException(
+                    "android/key.properties tidak ditemukan untuk build release. " +
+                        "Buat android/key.properties (lihat RELEASE.md) atau gunakan " +
+                        "-PallowDebugReleaseSigning=true untuk pengujian lokal."
+                )
+                else -> null
             }
         }
     }

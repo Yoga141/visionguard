@@ -16,25 +16,29 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        User::updateOrCreate(
-            ['email' => 'admin@visionguard.id'],
-            [
-                'name' => 'Admin VisionGuard',
-                'password_hash' => 'password123', // di-hash oleh cast `hashed`
-                'role' => User::ROLE_ADMIN,
-                'timezone' => 'Asia/Jakarta',
-            ],
-        );
+        if (app()->environment(['local', 'testing'])) {
+            $adminPassword = env('ADMIN_SEED_PASSWORD') ?: 'password123';
 
-        User::updateOrCreate(
-            ['email' => 'demo@visionguard.id'],
-            [
-                'name' => 'Pengguna Demo',
-                'password_hash' => 'password123',
-                'role' => User::ROLE_USER,
-                'timezone' => 'Asia/Jakarta',
-            ],
-        );
+            User::updateOrCreate(
+                ['email' => 'admin@visionguard.id'],
+                [
+                    'name' => 'Admin VisionGuard',
+                    'password_hash' => $adminPassword, // di-hash oleh cast `hashed`
+                    'role' => User::ROLE_ADMIN,
+                    'timezone' => 'Asia/Jakarta',
+                ],
+            );
+
+            User::updateOrCreate(
+                ['email' => 'demo@visionguard.id'],
+                [
+                    'name' => 'Pengguna Demo',
+                    'password_hash' => 'password123',
+                    'role' => User::ROLE_USER,
+                    'timezone' => 'Asia/Jakarta',
+                ],
+            );
+        }
 
         $packages = [
             // Sama dengan paket aktif di FakeCreditRepository klien.

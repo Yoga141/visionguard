@@ -11,6 +11,7 @@ import 'package:visionguard/cv_engine/camera_source.dart';
 import 'package:visionguard/cv_engine/cv_providers.dart';
 import 'package:visionguard/cv_engine/distance_estimator.dart';
 import 'package:visionguard/cv_engine/dummy_face_analyzer.dart';
+import 'package:visionguard/features/background/application/app_visibility.dart';
 import 'package:visionguard/features/calibration/application/calibration_controller.dart';
 import 'package:visionguard/features/calibration/data/calibration_repository.dart';
 import 'package:visionguard/features/monitoring/application/monitoring_controller.dart';
@@ -22,6 +23,7 @@ import 'package:visionguard/features/reminders/application/reminder_hold.dart';
 import 'package:visionguard/features/reminders/application/rule_engine.dart';
 import 'package:visionguard/features/reminders/application/timer_service.dart';
 import 'package:visionguard/features/reminders/data/notification_service.dart';
+import 'package:visionguard/features/reminders/data/sound_service.dart';
 import 'package:visionguard/features/reminders/domain/reminder.dart';
 import 'package:visionguard/features/reminders/presentation/reminder_popup.dart';
 import 'package:visionguard/features/settings/application/settings_controller.dart';
@@ -35,6 +37,7 @@ class FakeNotifier implements SystemNotifier {
   bool available = false;
   int shown = 0;
   int cancelled = 0;
+  bool? lastSound;
   final _actions = StreamController<String>.broadcast();
 
   void tap(String actionId) => _actions.add(actionId);
@@ -44,12 +47,20 @@ class FakeNotifier implements SystemNotifier {
 
   @override
   Future<bool> show({required String title, required String body, required bool sound}) async {
+    lastSound = sound;
     if (available) shown++;
     return available;
   }
 
   @override
   Future<void> cancel() async => cancelled++;
+}
+
+class FakeSound implements ReminderSound {
+  int played = 0;
+
+  @override
+  Future<void> playAlert() async => played++;
 }
 
 /// Kamera tiruan yang frame-nya dikirim manual (timestamp sintetis).
@@ -270,16 +281,19 @@ void main() {
     late AppDatabase db;
     late ProviderContainer c;
     late FakeNotifier notifier;
+    late FakeSound sound;
     late DateTime now;
     late Future<int?> session;
 
     setUp(() async {
       db = memoryDb();
       notifier = FakeNotifier();
+      sound = FakeSound();
       now = t0;
       c = ProviderContainer(overrides: [
         appDatabaseProvider.overrideWithValue(db),
         systemNotifierProvider.overrideWithValue(notifier),
+        reminderSoundProvider.overrideWithValue(sound),
         reminderClockProvider.overrideWithValue(() => now),
       ]);
       session = c.read(sessionRepositoryProvider).start(SessionMode.ai).then((id) => id);
@@ -419,6 +433,39 @@ void main() {
       await c.read(settingsControllerProvider.notifier).setNotification(false);
       expect(ctrl().show(ReminderType.rest, session: session), isFalse);
     });
+
+    test('suara peringatan: foreground tanpa duplikasi, background via notifikasi OS', () async {
+      notifier.available = true;
+      // Foreground: audioplayers berbunyi, notifikasi OS disenyapkan.
+      expect(ctrl().show(ReminderType.rest, session: session), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(sound.played, 1);
+      expect(notifier.lastSound, isFalse);
+      ctrl().acknowledge();
+
+      // Background: notifikasi OS membunyikan suara, audioplayers tidak dobel.
+      c.read(appInBackgroundProvider.notifier).state = true;
+      expect(ctrl().show(ReminderType.distance, session: session), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(sound.played, 1);
+      expect(notifier.lastSound, isTrue);
+      ctrl().acknowledge();
+
+      // Background tapi notifikasi OS gagal → fallback audioplayers.
+      notifier.available = false;
+      expect(ctrl().show(ReminderType.blink, session: session), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(sound.played, 2);
+      ctrl().acknowledge();
+
+      // Suara dimatikan → tidak ada suara.
+      await c.read(settingsControllerProvider.notifier).setSound(false);
+      notifier.available = true;
+      expect(ctrl().show(ReminderType.rule202020, session: session), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(sound.played, 2);
+      expect(notifier.lastSound, isFalse);
+    });
   });
 
   // ------------------------------------------------------------- Opsi demo
@@ -546,7 +593,8 @@ void main() {
       return c;
     }
 
-    testWidgets('pojok kanan bawah, Oke/Tunda, tidak mengambil fokus, hilang 15 dtk', (tester) async {
+    testWidgets('pojok kanan bawah, Oke/Tunda, tidak mengambil fokus, bertahan sampai direspons',
+        (tester) async {
       final c = await pump(tester);
       await tester.pump();
       final field = FocusManager.instance.primaryFocus;
@@ -570,7 +618,11 @@ void main() {
       }
       expect(FocusManager.instance.primaryFocus, field);
 
+      // Tidak hilang otomatis setelah 15 detik; baru hilang setelah pengguna memilih Tunda/Oke.
       await tester.pump(CvConstants.reminderAutoDismiss);
+      expect(find.byType(ReminderPopup), findsOneWidget);
+      await tester.tap(find.text('15 menit'));
+      await tester.pump();
       expect(find.byType(ReminderPopup), findsNothing);
       await tester.pumpWidget(const SizedBox());
       c.dispose();

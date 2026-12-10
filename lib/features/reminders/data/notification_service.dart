@@ -47,7 +47,7 @@ class LocalSystemNotifier implements SystemNotifier {
   bool _ready = false;
 
   static const _id = 2020;
-  static const _channelId = 'visionguard_reminders';
+  static const _channelId = 'visionguard_reminders_alerts';
 
   static bool get platformSupported =>
       !kIsWeb &&
@@ -74,13 +74,24 @@ class LocalSystemNotifier implements SystemNotifier {
       );
       _ready = ok ?? false;
       if (_ready && defaultTargetPlatform == TargetPlatform.android) {
-        await _plugin
-            .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-            ?.requestNotificationsPermission();
+        await requestPermission();
       }
     } catch (e) {
       debugPrint('Notifikasi sistem tidak tersedia: $e');
       _ready = false;
+    }
+  }
+
+  /// Meminta izin notifikasi pada Android 13+ (`POST_NOTIFICATIONS`).
+  Future<bool> requestPermission() async {
+    if (!platformSupported || defaultTargetPlatform != TargetPlatform.android) return true;
+    try {
+      final granted = await _plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+          ?.requestNotificationsPermission();
+      return granted ?? true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -99,9 +110,10 @@ class LocalSystemNotifier implements SystemNotifier {
             ?.areNotificationsEnabled();
         if (enabled == false) return false;
       }
-      // Android membatasi 3 tombol aksi: semuanya untuk Tunda; ketuk = buka app.
+      // Android membatasi 3 tombol aksi: Oke + 2 opsi Tunda; ketuk = buka app.
       final androidActions = [
-        for (final m in CvConstants.snoozeOptionsMin.take(3))
+        const AndroidNotificationAction(NotificationActions.ok, 'Oke', showsUserInterface: true),
+        for (final m in CvConstants.snoozeOptionsMin.take(2))
           AndroidNotificationAction(NotificationActions.snooze(m), 'Tunda $m mnt',
               showsUserInterface: true),
       ];
@@ -114,14 +126,18 @@ class LocalSystemNotifier implements SystemNotifier {
             _channelId,
             'Pengingat',
             channelDescription: 'Pengingat kesehatan mata VisionGuard',
-            importance: Importance.high,
+            importance: Importance.max,
             priority: Priority.high,
             playSound: sound,
-            timeoutAfter: CvConstants.reminderAutoDismiss.inMilliseconds,
+            enableVibration: true,
+            ongoing: true,
+            autoCancel: false,
             actions: androidActions,
           ),
           windows: WindowsNotificationDetails(
             audio: sound ? null : WindowsNotificationAudio.silent(),
+            duration: WindowsNotificationDuration.long,
+            scenario: WindowsNotificationScenario.reminder,
             actions: [
               const WindowsAction(content: 'Oke', arguments: NotificationActions.ok),
               for (final m in CvConstants.snoozeOptionsMin)
